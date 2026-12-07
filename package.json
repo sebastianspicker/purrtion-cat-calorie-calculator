@@ -2,7 +2,7 @@
   "name": "purrtion",
   "version": "0.1.0",
   "private": true,
-  "description": "Local-first cat calorie and wet/dry portion planner \u2014 TypeScript web + native SwiftUI macOS.",
+  "description": "Local-first cat calorie and wet/dry portion planner — TypeScript web + native SwiftUI macOS.",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -21,6 +21,6 @@
     "package:source": "python3 script/package_source.py"
   },
   "devDependencies": {
-    "typescript": "5.8.3"
+    "typescript": "7.0.2"
   }
 }
