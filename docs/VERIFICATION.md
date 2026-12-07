@@ -90,6 +90,49 @@ The first added fixture used more decimals for age than the editor permits; it w
 Native GUI, Safari/Firefox and clinical review remain outstanding. This change is ready for Claude review,
 not independently accepted by its implementer.
 
+### Claude review of commit 458ce97 (2026-10-09, D9–D10 acceptance)
+
+Scope: independent verification of the maths and science in `458ce97`, plus documentation
+corrections. No engine, model, message or test files were changed by this review.
+
+- **Arithmetic, independent of both engines.** A script written from the formulas as printed in
+  SCIENCE.md, ENGINE.md and CALCULATIONS.md recomputed every number in SCIENCE.md §2.2, §3.1 (f(p)
+  table, Vecchiato back-solve, the 4-month example), §4.1–4.2 (lactation table), §6.2, §7.1–7.2,
+  §9.2, §10.4 (wet/dry/mixed food examples), §12.2 test vectors, §13 A–E, D1–D7, §16.3, the
+  CALCULATIONS.md Luna walk-through and the README household (all five cats, including Oskar's
+  least-squares rate and Mochi's age-dependent band on 2026-10-09). All agree at the displayed
+  precision; Luna's unrounded values are 159.133294 kcal fixed, 8.071643619 g balance,
+  189.726028 kcal delivered.
+- **Golden cases against the specification.** A second script re-implemented the estimator,
+  trend, nutrient checks, food energy and allocation from ENGINE.md (not from the engine source)
+  and compared it with all 117 cases in `shared/golden-cases.json`: 5,104 fields checked, 0
+  mismatches. This checks spec–implementation agreement, not clinical validity.
+- **Primary source.** The FEDIAF 2025 PDF was downloaded and its text extracted. Verified
+  verbatim: Table VII-9 (52–75 and 100 × BW^0.67; printed 35–45 and 60–65 kcal/kg for 4 kg),
+  Table VII-10 (kitten multiples 2.0–2.5 / 1.75–2.0 / 1.5 headed only "Times MER"; gestation
+  140 × BW^0.67; lactation 100 × BW^0.67 + {18, 60, 70} × BW × L with L = 0.9, 0.9, 1.2, 1.2,
+  1.1, 1.0, 0.8; no body-weight definition for queens), the 4-step method (GE 5.7/9.4/4.1;
+  cat digestibility 87.9 − 0.88 × CF % DM; ME = DE − 0.77 × CP, kJ 3.22), the fresh-food
+  equation for cats (4 × CP + 8.5 × fat + 4 × NFE, for products "in their natural state, fresh
+  or preserved, such as meat, offal, milk products, cooked starch sources"), Table III-4b
+  protein (83.3 / 62.5 adult; 70 / 75 growth / reproduction) and Table VII-11 (6.25 g protein
+  and 2.25 g fat per kg BW^0.67). SCIENCE.md §3.1, §4.1, §4.2, §9.2 and §15 now cite these
+  checks; the "which MER" and "which body weight" questions are recorded as gaps in the source.
+- **Documentation reconciled with the engine.** Three SCIENCE.md §12.6 rows described rules the
+  engine does not implement (a BCS 9 stop, a 24 h / 48 h anorexia split, and a stop for
+  kittens under 4 months without an adult weight). ENGINE.md is normative, so the rows now
+  describe the implemented behaviour and mark the earlier wording as a draft.
+- **Code review.** The TypeScript and Swift estimators, trend, nutrition, food-analysis and
+  allocation modules were read against ENGINE.md §3–§7 and found consistent, including the
+  D9 referral order, the D10 delivered-energy warnings and the floor/cap precedence.
+
+Commands (exit 0 unless noted): `npm run check` 359/359 before and after the documentation
+edits; `git diff --check`. `swift test` could not run inside the Bash sandbox (SwiftPM's
+manifest compilation failed with `sandbox-exec: sandbox_apply: Operation not permitted`); the
+owner ran it directly on 2026-10-09 at 15:42 on the reviewed tree: 56 of 56 XCTest methods
+passed (CalculatorTests 18, EngineTests 25, ValidationTests 13), including the 117 shared golden
+cases, and the Purrtion product built. The Swift sources were not changed by this review.
+
 ### Browser smoke test: passed in Chromium
 
 `tests/browser_smoke.py` passed on 2026-10-09 against the final build in its default mode: a real
