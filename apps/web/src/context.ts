@@ -4,7 +4,5 @@ export type Page = { kind: 'household' } | { kind: 'cat'; id: string } | { kind:
 export interface AppContext {
   store: PlanStore; navigate: (page: Page) => void; render: () => void;
   /** A one-time notice shown at the top of the next rendered page. */
-  notify: (text: string, kind?: NoticeKind) => void;
-  /** Leave unsaved forms only after confirmation. */
-  canLeave: () => boolean;
+  notify: (text: string, kind: NoticeKind) => void;
 }

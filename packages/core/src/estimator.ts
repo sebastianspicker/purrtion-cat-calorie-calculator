@@ -29,7 +29,7 @@ export function effectiveBcs(cat: Cat, asOf: string): number | null {
   return cat.profile.bcs ?? weightEntriesAsOf(cat, asOf).filter(e => e.bcs !== null).at(-1)?.bcs ?? null;
 }
 /** Reaching an estimated adult weight does not establish maturity; the growth estimate needs review. */
-export function hasReachedExpectedAdultWeight(cat: Cat, asOf: string): boolean {
+function hasReachedExpectedAdultWeight(cat: Cat, asOf: string): boolean {
   const days = ageInDays(cat.profile, asOf), adult = cat.profile.expectedAdultWeightKg;
   return days !== null && days >= age.neonateMaxDays && days / units.daysPerMonth < age.kittenMaxMonths
     && adult !== null && cat.weightKg >= adult;
@@ -48,7 +48,7 @@ function lifeStageLabel(years: number): LifeStageLabel {
     : years < age.seniorLabelMinYears ? 'mature-adult' : 'senior';
 }
 export function isRecentlyNeutered(profile: Profile, asOf: string): boolean {
-  if (profile.neuteredDate === null) return false;
+  if (profile.neuteredDate === null || profile.neutered !== 'yes') return false; // a date on a cat not marked neutered is ignored
   const days = daysBetween(profile.neuteredDate, asOf);
   return days >= 0 && days <= age.recentNeuterMaxDays;
 }
@@ -69,7 +69,7 @@ export function idealWeightOf(cat: Cat, bcs: number | null): IdealWeight {
   return { kg: bw, lowKg: bw, highKg: bw, source: 'current' };
 }
 /** Weight used by the maintenance and gain equations (D2): the ideal weight when it is below the current weight. */
-export function weightUsed(bw: number, ibw: number): number { return ibw < bw ? ibw : bw; }
+function weightUsed(bw: number, ibw: number): number { return ibw < bw ? ibw : bw; }
 /** Piecewise-linear FEDIAF kitten band multiplier between the band centres (D4). */
 export function kittenBandMultiplier(months: number, values: readonly number[]): number {
   const centres = model.kitten.bandCentreMonths;

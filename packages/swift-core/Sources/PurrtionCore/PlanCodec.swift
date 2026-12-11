@@ -9,12 +9,13 @@ public enum PlanCodec {
         do { plan = try JSONDecoder().decode(Plan.self, from: data) }
         catch let error as PlanError { throw error }
         catch let error as DecodingError {
-            let context: DecodingError.Context
+            let codingPath: [any CodingKey]
             switch error {
-            case .typeMismatch(_, let c), .valueNotFound(_, let c), .keyNotFound(_, let c), .dataCorrupted(let c): context = c
+            case .typeMismatch(_, let c), .valueNotFound(_, let c), .dataCorrupted(let c): codingPath = c.codingPath
+            case .keyNotFound(let key, let c): codingPath = c.codingPath + [key] // the context's path ends at the parent
             @unknown default: throw PlanError("file: invalid plan document")
             }
-            let path = context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
+            let path = codingPath.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
             throw PlanError("\(path.isEmpty ? "file" : String(path.drop { $0 == "." })): invalid or missing value")
         }
         try PlanValidator.validate(plan)
@@ -65,18 +66,55 @@ public enum PlanCodec {
                      "Estimate status", "Estimate start (kcal/day)", "Estimate range (kcal/day)", "Warnings"]]
         for cat in plan.cats {
             let r = result.cats.first { $0.id == cat.id }!, e = r.estimate
-            rows.append([cat.name, number(cat.weightKg), cat.goal.rawValue, number(cat.targetKcal), number(r.fixedGrams), number(r.fixedKcal),
+            rows.append([cat.name, number(cat.weightKg), cat.goal.rawValue, number(cat.targetKcal), fixed(r.fixedGrams, 2), fixed(r.fixedKcal, 2),
                 number(cat.extraKcal), plan.foods.first { $0.id == cat.balanceFoodId }!.name, fixed(r.balanceGramsExact, 4),
                 String(r.balanceGramsRounded), fixed(r.roundedDailyKcal, 2), e.status.rawValue,
                 e.startKcal.map { fixed($0, 0) } ?? "",
                 e.lowKcal.flatMap { low in e.highKcal.map { "\(fixed(low, 0))–\(fixed($0, 0))" } } ?? "",
                 r.warnings.map(\.rawValue).joined(separator: "; ")])
         }
-        return rows.map { $0.map(csvCell).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
+        // A UTF-8 byte-order mark, so Excel on Windows reads names with umlauts and the en dash as UTF-8.
+        return "\u{FEFF}" + rows.map { $0.map(csvCell).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
     }
     static func csvCell(_ value: String) -> String {
         var text = value
         if let first = text.unicodeScalars.first, "=+@-\t\r\n".unicodeScalars.contains(first) { text = "'" + text }
         return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+}
+
+extension Plan {
+    /// Each value rounded (like JavaScript `toFixed`) to what the editors accept: weights 3 decimals, kcal, grams and percentages 2,
+    /// food energy 4. Applied when a plan is loaded or imported (`PlanFileStore.readPlan`), so a file value such as 12.345 kcal cannot
+    /// leave a field that is invalid until retyped; the engine itself calculates with exact values. TypeScript: `roundToEditorPrecision`.
+    /// Activity shares are re-split in hundredths by largest remainder, so they still add up to 100 %. If rounding shares or
+    /// analysis percentages would make the plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+    public func roundedToEditorPrecision() -> Plan {
+        func r(_ value: Double, _ digits: Int) -> Double { (Double(PlanCodec.fixed(value, digits)) ?? value) + 0 } // + 0: no -0 in the file
+        func r(_ value: Double?, _ digits: Int) -> Double? { value.map { r($0, digits) } }
+        var plan = self
+        for f in plan.foods.indices { plan.foods[f].energyPerUnit = r(plan.foods[f].energyPerUnit, 4) }
+        for c in plan.cats.indices {
+            var cat = plan.cats[c]
+            cat.weightKg = r(cat.weightKg, 3); cat.targetKcal = r(cat.targetKcal, 2); cat.extraKcal = r(cat.extraKcal, 2)
+            for m in cat.meals.indices { cat.meals[m].grams = r(cat.meals[m].grams, 2) }
+            for e in cat.weightLog.indices { cat.weightLog[e].weightKg = r(cat.weightLog[e].weightKg, 3) }
+            cat.profile.approxAgeYears = r(cat.profile.approxAgeYears, 2); cat.profile.idealWeightKg = r(cat.profile.idealWeightKg, 3)
+            cat.profile.expectedAdultWeightKg = r(cat.profile.expectedAdultWeightKg, 3)
+            cat.profile.verifiedIntakeKcal = r(cat.profile.verifiedIntakeKcal, 2)
+            cat.profile.reproduction.preBreedingWeightKg = r(cat.profile.reproduction.preBreedingWeightKg, 3)
+            plan.cats[c] = cat
+        }
+        var percentages = plan
+        for f in percentages.foods.indices {
+            guard var a = percentages.foods[f].analysis else { continue }
+            a.protein = r(a.protein, 2); a.fat = r(a.fat, 2); a.fibre = r(a.fibre, 2); a.ash = r(a.ash, 2); a.moisture = r(a.moisture, 2)
+            percentages.foods[f].analysis = a
+        }
+        if percentages.activities.contains(where: { r($0.sharePercent, 2) != $0.sharePercent }),
+           let hundredths = try? CalorieCalculator.allocateRounded(10_000, activities: percentages.activities) {
+            for i in percentages.activities.indices { percentages.activities[i].sharePercent = Double(hundredths[i]) / 100 }
+        }
+        return (try? PlanValidator.validate(percentages)) != nil ? percentages : plan
     }
 }

@@ -154,18 +154,44 @@ final class CalculatorTests: XCTestCase {
         plan.cats[1].profile.reproduction = Reproduction(status: .lactation, litterSize: 4, lactationWeek: 3, preBreedingWeightKg: 4.2)
         XCTAssertEqual(try PlanCodec.decode(PlanCodec.encode(plan)), plan)
     }
+    func testRoundedToEditorPrecisionMatchesTypeScript() throws {
+        var plan = try PlanCodec.sample()
+        plan.cats[0].weightKg = 4.12345; plan.cats[0].targetKcal = 189.9951; plan.cats[0].extraKcal = 0.0001; plan.cats[0].meals[0].grams = 85.126
+        plan.cats[0].profile.idealWeightKg = 4.0006; plan.cats[0].weightLog = [WeightEntry(id: "w1", date: "2026-01-01", weightKg: 4.2004, bcs: nil)]
+        plan.foods[0].energyPerUnit = 93.60816
+        let r = plan.roundedToEditorPrecision(), c = r.cats[0]
+        XCTAssertEqual([c.weightKg, c.targetKcal, c.extraKcal, c.meals[0].grams, c.profile.idealWeightKg!, c.weightLog[0].weightKg, r.foods[0].energyPerUnit!],
+                       [4.123, 190, 0, 85.13, 4.001, 4.2, 93.6082])
+        XCTAssertEqual(c.extraKcal.sign, .plus, "no -0 in the file")
+        XCTAssertEqual(r.roundedToEditorPrecision(), r, "idempotent")
+        XCTAssertEqual(try PlanCodec.decode(PlanCodec.encode(plan)).cats[0].weightKg, 4.12345, "the engine itself keeps exact values")
+    }
+    func testRoundedToEditorPrecisionAlsoRoundsSharesAndAnalysisUnlessInvalid() throws {
+        var plan = try PlanCodec.sample()
+        plan.activities = [Activity(id: "a", label: "A", sharePercent: 33.333), Activity(id: "b", label: "B", sharePercent: 33.333),
+                           Activity(id: "c", label: "C", sharePercent: 33.334)]
+        plan.foods[0].analysis = Analysis(protein: 10.556, fat: 5.004, fibre: 1, ash: 2, moisture: 80.001, kind: .prepared)
+        let r = plan.roundedToEditorPrecision()
+        XCTAssertEqual(r.activities.map(\.sharePercent), [33.33, 33.33, 33.34])
+        XCTAssertEqual(r.foods[0].analysis, Analysis(protein: 10.56, fat: 5, fibre: 1, ash: 2, moisture: 80, kind: .prepared))
+        XCTAssertEqual(r.roundedToEditorPrecision(), r, "idempotent")
+        // Each constituent rounds up, so the rounded total (100.02 %) would be invalid: the plan keeps those exact values.
+        let exact = Analysis(protein: 20.006, fat: 5.006, fibre: 2.006, ash: 2.976, moisture: 70.006, kind: .prepared)
+        plan.foods[0].analysis = exact
+        XCTAssertEqual(plan.roundedToEditorPrecision().foods[0].analysis, exact)
+    }
     func testCSVColumnsAndFormulaEscape() throws {
         var plan = try PlanCodec.sample(); plan.cats[0].name = "=HYPERLINK(\"x\")"
         let csv = try PlanCodec.csv(plan, asOf: Self.asOf)
         XCTAssertTrue(csv.contains("\"'=HYPERLINK(\"\"x\"\")\""))
         let header = "\"Cat\",\"Weight (kg)\",\"Goal\",\"Target (kcal/day)\",\"Fixed meals (g/day)\",\"Fixed meals (kcal/day)\",\"Extras (kcal/day)\",\"Balance food\",\"Balance food calculated (g/day)\",\"Balance food rounded (g/day)\",\"Calories after rounding\",\"Estimate status\",\"Estimate start (kcal/day)\",\"Estimate range (kcal/day)\",\"Warnings\""
-        XCTAssertTrue(csv.hasPrefix(header + "\r\n"))
+        XCTAssertTrue(csv.hasPrefix("\u{FEFF}" + header + "\r\n"), "byte-order mark, then the header")
         let rows = csv.components(separatedBy: "\r\n")
         XCTAssertEqual(rows.count, 7, csv) // header, five cats, trailing empty
         // Same cells as the TypeScript planToCSV.
-        XCTAssertTrue(rows[1].hasPrefix("\"'=HYPERLINK(\"\"x\"\")\",\"4\",\"maintain\",\"190\",\"170\",\"159.13329400000003\",\"0\""), rows[1])
+        XCTAssertTrue(rows[1].hasPrefix("\"'=HYPERLINK(\"\"x\"\")\",\"4\",\"maintain\",\"190\",\"170.00\",\"159.13\",\"0\""), rows[1])
         XCTAssertTrue(rows[1].hasSuffix(",\"Example dry food, adult\",\"8.0716\",\"8\",\"189.73\",\"ok\",\"190\",\"161–218\",\"estimated-energy\""), rows[1])
-        XCTAssertEqual(rows[4], "\"Tiger\",\"3.8\",\"maintain\",\"210\",\"0\",\"0\",\"0\",\"Example wet food, fish in jelly\",\"280.0000\",\"280\",\"210.00\",\"reference-only\",\"183\",\"156–229\",\"\"")
+        XCTAssertEqual(rows[4], "\"Tiger\",\"3.8\",\"maintain\",\"210\",\"0.00\",\"0.00\",\"0\",\"Example wet food, fish in jelly\",\"280.0000\",\"280\",\"210.00\",\"reference-only\",\"183\",\"156–229\",\"\"")
         plan.cats[2].profile.birthDate = nil
         let needs = try PlanCodec.csv(plan, asOf: Self.asOf).components(separatedBy: "\r\n")[3]
         XCTAssertTrue(needs.contains(",\"needs-input\",\"\",\"\","), needs)
@@ -196,10 +222,13 @@ final class CalculatorTests: XCTestCase {
         let activities = [Activity(id: "a", label: "A", sharePercent: 50), Activity(id: "b", label: "B", sharePercent: 50)]
         XCTAssertEqual(try CalorieCalculator.allocateRounded(5, activities: activities), [3, 2])
         XCTAssertEqual(try CalorieCalculator.allocateRounded(2.5, activities: activities), [2, 1])
+        // 36.4, 204.2 and 9.4 g: the .4 fractions differ only by float noise, so activity order decides.
+        let shares = [14.56, 81.68, 3.76].enumerated().map { Activity(id: "a\($0.offset)", label: "A", sharePercent: $0.element) }
+        XCTAssertEqual(try CalorieCalculator.allocateRounded(250, activities: shares), [37, 204, 9])
     }
     func testInvalidRERAndAllocationsRejected() throws {
-        XCTAssertThrowsError(try CalorieCalculator.rer(0))
-        XCTAssertThrowsError(try CalorieCalculator.rer(.infinity))
+        XCTAssertThrowsError(try Estimator.rer(0))
+        XCTAssertThrowsError(try Estimator.rer(.infinity))
         XCTAssertThrowsError(try CalorieCalculator.allocateRounded(-1, activities: PlanCodec.sample().activities))
         XCTAssertThrowsError(try CalorieCalculator.allocateRounded(5, activities: []))
     }

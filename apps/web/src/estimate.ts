@@ -1,6 +1,6 @@
-import { energyModel, type Cat, type CatResult, type EquationId } from '../../../packages/core/src/index.js';
-import { h, fill, notice, chip } from './dom.js';
-import { t, msg, num } from './i18n.js';
+import { energyModel, staleTrendDate, type Cat, type CatResult, type EquationId } from '../../../packages/core/src/index.js';
+import { h, fill, refill, notice, chip } from './dom.js';
+import { t, msg, num, dateText } from './i18n.js';
 import { createRuler } from './ruler.js';
 import { explain } from './formulas.js';
 import { tex } from './math.js';
@@ -16,13 +16,16 @@ export function equationChip(id: EquationId | 'fediaf-4-step' | 'fediaf-fresh'):
   return h('span', { class: 'equation-chip' }, h('span', null, msg(`equation.${id}`)), h('small', null, t('estimate.sources', { refs: citation(id) })));
 }
 /** The referral panel: plain icon, plain words, no kcal numbers, no mascot. */
-export function referralPanel(result: CatResult): HTMLElement {
-  return h('section', { class: 'referral-panel', role: 'alert', 'aria-labelledby': `refer-${result.id}` },
+/** `staleDate`: a trend referral that rests on weigh-ins older than the cadence says so (the referral itself stays). */
+function referralPanel(result: CatResult, staleDate: string | null): HTMLElement {
+  const trendStop = result.estimate.reasons.some(code => code === 'rapid-weight-change' || code === 'kitten-not-growing');
+  return h('section', { class: 'referral-panel', role: 'alert', 'aria-label': t('refer.title') },
     notice(h('div', null, h('p', null, t('refer.intro')),
       h('ul', null, ...result.estimate.reasons.map(code => h('li', null, msg(`refer.${code}`)))),
+      trendStop && staleDate ? h('p', null, t('trend.stale', { date: dateText(staleDate) })) : null,
       h('p', null, t('refer.outro'))), 'vet', t('refer.title')));
 }
-export interface EstimateViewOptions { why?: boolean; comparison?: boolean }
+interface EstimateViewOptions { why?: boolean; comparison?: boolean }
 /** Estimator output for one cat. The ruler persists across updates so the target pin can glide. */
 export function createEstimateView(options: EstimateViewOptions = {}): { element: HTMLElement; update: (cat: Cat, result: CatResult, asOf: string) => void; clear: () => void } {
   const ruler = createRuler();
@@ -41,14 +44,14 @@ export function createEstimateView(options: EstimateViewOptions = {}): { element
       targetKcal: options.comparison === false ? null : cat.targetKcal }
       : { lowKcal: null, highKcal: null, startKcal: null, floorKcal: null, bandLowKcal: null, bandHighKcal: null, targetKcal: null });
     element.dataset.status = e.status;
-    if (e.status === 'refer') { fill(body, referralPanel(result)); fill(after); return; }
+    if (e.status === 'refer') { refill(body, referralPanel(result, staleTrendDate(cat, asOf, result.trend))); fill(after); return; }
     if (e.status === 'needs-input') {
       fill(body, h('div', { class: 'needs-input' }, h('p', null, t('estimate.needsInput')),
         h('ul', null, ...e.missing.map(code => h('li', null, msg(`missing.${code}`))))));
       fill(after); return;
     }
     const reference = e.status === 'reference-only';
-    fill(body, 
+    refill(body,
       reference ? notice(t('estimate.referenceBanner'), 'vet', t('estimate.referenceTitle')) : null,
       h('div', { class: 'estimate-figure' },
         h('span', { class: 'figure-label' }, reference ? t('estimate.referenceValue') : t('estimate.start')),
@@ -56,7 +59,7 @@ export function createEstimateView(options: EstimateViewOptions = {}): { element
         h('span', { class: 'figure-range' }, t('estimate.rangeText', { low: num(e.lowKcal!, 0), high: num(e.highKcal!, 0) }))),
       e.equation ? h('div', { class: 'chip-row' }, equationChip(e.equation)) : null);
     const comparison = e.comparison, whyOpen = after.querySelector('details.why')?.hasAttribute('open') ?? false;
-    fill(after, 
+    refill(after,
       options.comparison !== false && comparison ? h('div', { class: 'comparison' },
         comparison.belowFloor ? notice(msg('comparison.below-floor'), 'error', t('comparison.belowFloorTitle')) : null,
         h('p', null, t('comparison.ratio', { target: num(cat.targetKcal, 0), percent: num(comparison.targetToStartRatio * 100, 0) })),
@@ -66,7 +69,7 @@ export function createEstimateView(options: EstimateViewOptions = {}): { element
       e.notes.length ? h('ul', { class: 'note-list' }, ...e.notes.map(code => h('li', null, msg(`note.${code}`)))) : null,
       options.why !== false ? h('details', { class: 'why', open: whyOpen }, h('summary', null, t('why.title')),
         h('p', { class: 'caption' }, t('why.intro')),
-        h('ol', { class: 'formula-list' }, ...explain(cat, e, asOf).map(line => h('li', null, tex(line.latex, true), line.caption ? h('small', null, line.caption) : null)))) : null);
+        h('ol', { class: 'formula-list' }, ...explain(cat, e, asOf).map(line => h('li', null, tex(line.latex), line.caption ? h('small', null, line.caption) : null)))) : null);
   }
   /** Empties the view when there is no valid result to show. */
   function clear(): void {

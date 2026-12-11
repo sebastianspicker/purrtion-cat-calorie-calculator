@@ -48,7 +48,7 @@ public enum Estimator {
             : years < M.Age.seniorLabelMinYears ? .matureAdult : .senior
     }
     public static func isRecentlyNeutered(_ profile: Profile, asOf: String) throws -> Bool {
-        guard let date = profile.neuteredDate else { return false }
+        guard let date = profile.neuteredDate, profile.neutered == .yes else { return false } // a date on a cat not marked neutered is ignored
         let days = try Dates.daysBetween(date, asOf)
         return days >= 0 && days <= M.Age.recentNeuterMaxDays
     }

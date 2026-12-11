@@ -12,6 +12,15 @@ struct HouseholdView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text(l.t("household.intro")).foregroundStyle(Theme.muted)
                 if let result = store.result {
+                    let referred = result.cats.filter { $0.estimate.status == .refer }.compactMap { store.plan.cat($0.id)?.name }
+                    if !referred.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(l.t("refer.title"), systemImage: "stethoscope").font(.headline)
+                            Text(l.t("household.referNames", ["names": referred.joined(separator: ", ")]))
+                        }
+                        .plainPanel(tint: Theme.alert)
+                        .accessibilityElement(children: .combine)
+                    }
                     catCards(result)
                     prepareToday(result)
                     mealSchedule
@@ -128,8 +137,9 @@ struct HouseholdView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(l.t("household.assumptions")).font(.headline)
                 ForEach(codes, id: \.self) { code in
-                    WarningLine(text: code.message(locale: l.language), tint: code == .overBudget ? Theme.alert : Theme.muted,
-                                icon: code == .overBudget ? "exclamationmark.triangle" : "info.circle")
+                    let serious = code == .overBudget || code == .complementaryBalanceFood // the web shows both as errors
+                    WarningLine(text: code.message(locale: l.language), tint: serious ? Theme.alert : Theme.muted,
+                                icon: serious ? "exclamationmark.triangle" : "info.circle")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

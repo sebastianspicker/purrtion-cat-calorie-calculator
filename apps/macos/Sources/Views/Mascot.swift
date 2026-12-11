@@ -27,7 +27,7 @@ private let roundStroke = StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin:
 
 /// The Purrtion mark: a cat peeking out of a graduated food bowl, with a white die-cut sticker edge.
 struct BrandMark: View {
-    var size: CGFloat = 36
+    var size: CGFloat
     var body: some View {
         Canvas { context, canvasSize in
             fit(&context, size: canvasSize, viewBox: CGRect(x: 0, y: 4, width: 64, height: 56))
@@ -79,7 +79,7 @@ enum MascotExpression: Sendable { case happy, curious, thinking }
 /// The cat face (white face, ink outline, triangular ears with sakura inner ears, dot eyes, "w" mouth, blush),
 /// optionally on a pastel disc and with Professor Purr's wizard hat.
 struct CatFace: View {
-    var size: CGFloat = 40
+    var size: CGFloat
     var tint: Color? = nil
     var expression: MascotExpression = .happy
     var hat = false

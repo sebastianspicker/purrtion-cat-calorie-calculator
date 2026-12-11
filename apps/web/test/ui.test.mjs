@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decimal, decimalPattern, wholeKcal } from '../../../dist/web/apps/web/src/dom.js';
+import { decimal, decimalPattern, wholeKcal, newId, errorText, full } from '../../../dist/web/apps/web/src/dom.js';
 import { detectLocale, translate, ui, setLocale, num } from '../../../dist/web/apps/web/src/i18n.js';
-import { parsePlanJSON, calculatePlan } from '../../../dist/web/packages/core/src/index.js';
+import { parsePlanJSON, parsePlan, calculatePlan } from '../../../dist/web/packages/core/src/index.js';
+import { allowedGoals } from '../../../dist/web/apps/web/src/wizard.js';
 import { buildInfo, reportUrl } from '../../../dist/web/apps/web/src/build-info.js';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -75,4 +76,50 @@ test('wholeKcal rounds an estimate up so the saved target is not below the floor
 test('num prints values that round to zero as 0, not -0', () => {
   setLocale('en');
   assert.equal(num(-0.004, 2), '0'); assert.equal(num(-0.006, 2), '-0.01');
+});
+test('newId works without crypto.randomUUID, which exists only on HTTPS and localhost', () => {
+  const own = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const a = newId('cat'), b = newId('cat');
+    assert.match(a, /^cat-[0-9a-f]{32}$/); assert.notEqual(a, b);
+  } finally { if (own) Object.defineProperty(crypto, 'randomUUID', own); else delete crypto.randomUUID; }
+  assert.match(newId('cat'), /^cat-[0-9a-f-]{36}$/);
+});
+test('wizard goals: loss only from BCS 6 up, gain only at BCS 4, kittens, reproduction and an unknown BCS stay on maintain', () => {
+  const asOf = '2026-10-09';
+  const adult = { ageMode: 'birth', birthDate: '2020-01-01', years: '', months: '', sex: 'female', neutered: 'yes', repro: 'none', bcs: '5' };
+  const goals = o => allowedGoals({ ...adult, ...o }, asOf);
+  assert.deepEqual(goals({}), ['maintain']);
+  assert.deepEqual(goals({ bcs: '6' }), ['loss', 'maintain']); assert.deepEqual(goals({ bcs: '9' }), ['loss', 'maintain']);
+  assert.deepEqual(goals({ bcs: '4' }), ['gain', 'maintain']);
+  assert.deepEqual(goals({ bcs: '' }), ['maintain']);
+  assert.deepEqual(goals({ bcs: '8', birthDate: '2026-06-01' }), ['maintain'], 'kitten');
+  assert.deepEqual(goals({ bcs: '8', ageMode: 'approx', years: '', months: '4' }), ['maintain'], 'kitten by approximate age');
+  assert.deepEqual(goals({ bcs: '8', neutered: 'no', repro: 'pregnant' }), ['maintain'], 'reproduction');
+  assert.deepEqual(goals({ bcs: '8', sex: 'male', neutered: 'no', repro: 'pregnant' }), ['loss', 'maintain'], 'a male answer of a skipped step is ignored');
+});
+
+test('errorText: validation errors from the editors show a field label and a translated detail', () => {
+  const plan = JSON.parse(readFileSync(new URL('../../../shared/default-plan.json', import.meta.url), 'utf8'));
+  const catch_ = (edit) => { const copy = structuredClone(plan); edit(copy); try { parsePlan(copy); } catch (err) { return err; } assert.fail('should throw'); };
+  setLocale('de');
+  const de = errorText(catch_(p => { p.cats[0].targetKcal = 5000; }));
+  assert.doesNotMatch(de, /cats\[/);
+  assert.match(de, new RegExp(`^${ui.de['target.kcal']}: .*1.*3\\.000`));
+  setLocale('en');
+  const en = errorText(catch_(p => { p.activities[0].sharePercent = 0; }));
+  assert.equal(en, `${ui.en['home.activities']}: ${ui.en['plan.shares']}`);
+});
+test('styles: form controls, the food note textarea included, inherit the page font', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const selectors = css.match(/^([^{}\n]+)\{\s*font:inherit;/m)?.[1].split(',').map(s => s.trim());
+  for (const tag of ['button', 'input', 'select', 'textarea']) assert.ok(selectors?.includes(tag), tag);
+});
+test('full: an add button is disabled with a reason only at the list limit', () => {
+  setLocale('en');
+  const below = full({ disabled: false, title: '' }, 49, 50, 'cat.max');
+  assert.deepEqual([below.disabled, below.title], [false, '']);
+  const at = full({ disabled: false, title: '' }, 50, 50, 'cat.max');
+  assert.deepEqual([at.disabled, at.title], [true, 'A plan holds at most 50 cats.']);
 });

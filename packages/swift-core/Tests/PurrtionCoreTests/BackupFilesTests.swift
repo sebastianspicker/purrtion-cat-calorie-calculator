@@ -19,5 +19,7 @@ final class BackupFilesTests: XCTestCase {
         XCTAssertFalse(prunable("/x/Other/plan-backup-1.json", directory: URL(fileURLWithPath: "/x/Other")))
         XCTAssertFalse(prunable("/x/Purrtion/plan-backup-1.json", symlink: true))
         XCTAssertFalse(prunable("/x/Purrtion/plan-backup-1.json", regular: false))
+        XCTAssertFalse(BackupFiles.isBackupName("plan-backup-1.json\n"), "`$` would also match before a trailing newline")
+        XCTAssertFalse(prunable("/x/Purrtion/plan-recovery-1730000000-ABCD1234.json"), "the copy of damaged data is never pruned")
     }
 }

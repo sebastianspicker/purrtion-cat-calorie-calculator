@@ -180,7 +180,9 @@ flowchart LR
 All four inputs live in `shared/`. Generated and copied files are checked in, so neither
 toolchain needs the other to build; `npm run check` fails if any of them has drifted.
 
-- `shared/energy-model.json` holds every coefficient, threshold and table.
+- `shared/energy-model.json` holds every coefficient, threshold and table. Its `limits` block holds the plan limits
+  (weights, kcal, meal grams, list sizes) that both validators, both apps and their texts read; a test checks
+  `shared/plan.schema.json` against it.
 - `shared/messages.json` holds the English and German text of every warning, refer reason,
   missing-input prompt, note and suggestion reason. Both locales must have exactly the same keys.
 - `script/gen_shared.mjs` generates `packages/core/src/generated/{model,messages}.ts` and
@@ -278,11 +280,18 @@ A future schema needs an explicit migration and new golden cases, not field gues
 | Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the Method page exports it. |
 | Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the Method page exports it. Never overwrites `.recovery`. |
 | Browser language | `purrtion.locale` | `en` or `de`; otherwise the browser language, German if it starts with "de". |
-| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup. |
+| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest; a plan that only reached memory is backed up too). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. |
 
 A `storage` event from another tab reloads the plan when there are no unsaved edits. With
 unsaved edits the in-memory plan is kept and a conflict notice is shown; saving then overwrites
 the other tab's change (no merge). Unreadable data written elsewhere enters recovery mode.
+
+A plan that is imported or loaded (browser storage, `plan.json`) has its values rounded to what the
+editors accept (`roundToEditorPrecision` / `Plan.roundedToEditorPrecision`): weights 3 decimals,
+kcal, grams and percentages 2, food energy 4. Activity shares are re-split in hundredths by largest
+remainder, so they still add up to 100 %; if rounding shares or analysis percentages would make the
+plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+The engines themselves calculate with the exact values they are given.
 
 ## Internationalisation
 

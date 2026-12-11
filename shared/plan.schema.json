@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Purrtion feeding plan v2",
-  "description": "Schema v2 (docs/ENGINE.md §1). Decoders also accept legacy schemaVersion 1 documents and migrate them (§9); this schema describes v2 only. Nullable fields may be missing or null; exports write explicit null. IDs must be unique within each list and references must exist; those rules are enforced by the decoders.",
+  "description": "Schema v2 (docs/ENGINE.md §1). Decoders also accept legacy schemaVersion 1 documents and migrate them (§9); this schema describes v2 only. Nullable fields may be missing or null; exports write explicit null. IDs must be unique within each list and references must exist; those rules are enforced by the decoders. Decoders count text lengths (maxLength) in UTF-16 code units, JSON Schema in code points: a name of 61 emoji passes this schema but is rejected.",
   "type": "object",
   "required": [
     "schemaVersion",

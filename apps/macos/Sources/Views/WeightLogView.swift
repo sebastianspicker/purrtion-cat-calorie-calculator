@@ -6,24 +6,28 @@ import PurrtionCore
 struct WeightLogView: View {
     @Binding var cat: Cat
     let result: CatResult?
+    /// Owned by the editor, so Save can refuse while a typed weigh-in is not added yet.
+    @Binding var newWeight: Double?
     let onApplySuggestion: (Suggestion) -> Void
     @State private var newDate = ISODate.today()
-    @State private var newWeight: Double?
     @State private var newBcs: Int?
     @State private var invalidFields = Set<String>()
     @State private var confirmReplace = false
     @Environment(\.l10n) private var l
 
     private struct Point: Identifiable { let id: String; let date: Date; let kg: Double }
+    /// As on the web: a weigh-in dated after today stays off the chart, since the trend ignores it too.
     private var points: [Point] {
-        cat.weightLog.compactMap { entry in ISODate.date(entry.date).map { Point(id: entry.id, date: $0, kg: entry.weightKg) } }
+        let today = Dates.todayLocal()
+        return cat.weightLog.filter { $0.date <= today }
+            .compactMap { entry in ISODate.date(entry.date).map { Point(id: entry.id, date: $0, kg: entry.weightKg) } }
             .sorted { $0.date < $1.date }
     }
     private var idealKg: Double? {
         if let ibw = result?.estimate.idealWeight, ibw.source != .current { return ibw.kg }
         return cat.profile.idealWeightKg
     }
-    private var weightIsValid: Bool { newWeight.map { $0 >= 0.1 && $0 <= 40 } ?? false }
+    private var weightIsValid: Bool { newWeight.map { (EnergyModel.Limits.weightKgMin...EnergyModel.Limits.weightKgMax).contains($0) } ?? false }
 
     var body: some View {
         ScrollView {
@@ -40,7 +44,7 @@ struct WeightLogView: View {
     private var replacesEntry: Bool { cat.weightLog.contains { $0.date == ISODate.string(newDate) } }
     private func addWeighIn() {
         guard let weight = newWeight, weightIsValid else { return }
-        cat.addWeighIn(id: newId("weight"), date: ISODate.string(newDate), weightKg: weight, bcs: newBcs)
+        cat.addWeighIn(id: newId("weight"), date: ISODate.string(newDate), weightKg: weight, bcs: newBcs, asOf: Dates.todayLocal())
         newWeight = nil; newBcs = nil
     }
 
@@ -54,13 +58,20 @@ struct WeightLogView: View {
                     .frame(maxWidth: 140)
                 OptionalIntPicker(label: l.t("weights.bcs"), range: 1...9, value: $newBcs).frame(maxWidth: 180)
             }
+            // Say why Add is disabled, as the web does.
+            if let kg = newWeight, !weightIsValid {
+                Text(l.t("wizard.weightRange", ["kg": l.kg(kg), "min": l.num(EnergyModel.Limits.weightKgMin), "max": l.num(EnergyModel.Limits.weightKgMax)]))
+                    .font(.caption).foregroundStyle(Theme.alert)
+            } else if cat.weightLog.count >= EnergyModel.Limits.weighInsPerCat && !replacesEntry {
+                Text(l.t("weights.max", ["max": String(EnergyModel.Limits.weighInsPerCat)])).font(.caption).foregroundStyle(Theme.alert)
+            }
             HStack {
                 Button(l.t("weights.addButton"), systemImage: "plus") {
                     guard weightIsValid else { return }
                     if replacesEntry { confirmReplace = true } else { addWeighIn() }
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
-                .disabled(!weightIsValid || !invalidFields.isEmpty || (cat.weightLog.count >= 1000 && !replacesEntry))
+                .disabled(!weightIsValid || !invalidFields.isEmpty || (cat.weightLog.count >= EnergyModel.Limits.weighInsPerCat && !replacesEntry))
                 .confirmationDialog(l.t("weights.replaceTitle"), isPresented: $confirmReplace, titleVisibility: .visible) {
                     Button(l.t("weights.replaceButton")) { addWeighIn() }
                     Button(l.t("common.cancel"), role: .cancel) { }
@@ -120,6 +131,10 @@ struct WeightLogView: View {
                     GridRow { Text(l.t("trend.nextWeighIn")).foregroundStyle(Theme.muted); Text(nextWeighIn(trend)) }
                 }
                 .font(.callout).monospacedDigit()
+                if let date = (try? TrendAnalysis.staleTrendDate(cat, asOf: Dates.todayLocal(), trend: trend)) ?? nil {
+                    Label(l.t("trend.stale", ["date": l.date(date)]), systemImage: "clock.badge.exclamationmark")
+                        .font(.callout).foregroundStyle(Theme.alert)
+                }
                 suggestion(trend.suggestion)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(l.t("trend.adviceOncePerTwoWeeks"))
@@ -178,8 +193,8 @@ struct WeightLogView: View {
                             Text(l.date(entry.date))
                             Text(l.kg(entry.weightKg)).monospacedDigit()
                             Text(entry.bcs.map { l.int($0) } ?? "–").monospacedDigit()
-                            Button(l.t("common.remove"), role: .destructive) { cat.removeWeighIn(id: entry.id) }
-                                .buttonStyle(.borderless).font(.caption)
+                            Button(l.t("common.remove"), role: .destructive) { cat.removeWeighIn(id: entry.id, asOf: Dates.todayLocal()) }
+                                .buttonStyle(.borderless).font(.caption).accessibilityLabel("\(l.t("common.remove")) \(l.date(entry.date))")
                         }
                     }
                 }

@@ -1,12 +1,9 @@
-import Foundation
-
 /// Monitoring and adjustment (ENGINE.md §6).
 public enum TrendAnalysis {
     private typealias T = EnergyModel.Trend
     public struct WeightSeries: Sendable {
         public let entries: [WeightEntry]
         public let latest: WeightEntry?
-        public let window: [WeightEntry]
         public let spanDays: Double
         public let ratePercentPerWeek: Double?
         public let change28dPercent: Double?
@@ -15,7 +12,7 @@ public enum TrendAnalysis {
     public static func weightSeries(_ cat: Cat, asOf: String) throws -> WeightSeries {
         let entries = try Estimator.weightEntries(cat, asOf: asOf)
         guard let latest = entries.last else {
-            return WeightSeries(entries: entries, latest: nil, window: [], spanDays: 0, ratePercentPerWeek: nil, change28dPercent: nil)
+            return WeightSeries(entries: entries, latest: nil, spanDays: 0, ratePercentPerWeek: nil, change28dPercent: nil)
         }
         let window = try entries.filter { try Dates.daysBetween($0.date, latest.date) <= T.windowDays }
         let first = window[0], spanDays = try Dates.daysBetween(first.date, latest.date)
@@ -29,7 +26,7 @@ public enum TrendAnalysis {
             rate = sxy / sxx * 7 / my * 100
         }
         if window.count >= 2 && spanDays >= T.changeMinSpanDays { change = (latest.weightKg - first.weightKg) / first.weightKg * 100 }
-        return WeightSeries(entries: entries, latest: latest, window: window, spanDays: spanDays, ratePercentPerWeek: rate, change28dPercent: change)
+        return WeightSeries(entries: entries, latest: latest, spanDays: spanDays, ratePercentPerWeek: rate, change28dPercent: change)
     }
     /// Trend stops that feed into `estimate.reasons`.
     public static func stops(_ cat: Cat, series: WeightSeries, stage: Stage?) throws -> [ReferCode] {
@@ -65,7 +62,7 @@ public enum TrendAnalysis {
         }
         switch cat.goal {
         case .loss:
-            let ibw = estimate.idealWeight?.kg ?? cat.weightKg
+            let ibw = estimate.idealWeight?.kg ?? cat.weightKg // unreachable fallback: an adult or senior with status ok always has an ideal weight
             if let latest = series.latest, latest.weightKg <= ibw {
                 return Suggestion(action: .switchToMaintenance, reason: .idealWeightReached,
                                   suggestedKcal: try Estimator.maintainStartKcal(cat, weightKg: ibw, floorKcal: floor).kcal)
@@ -91,6 +88,11 @@ public enum TrendAnalysis {
             }
             return Suggestion(action: .none, reason: .onTrack, suggestedKcal: nil)
         }
+    }
+    /// The latest weigh-in's date when it is older than the weigh-in cadence: the trend (and a trend referral) then rests on old data.
+    public static func staleTrendDate(_ cat: Cat, asOf: String, trend: Trend) throws -> String? {
+        guard let latest = try Estimator.weightEntries(cat, asOf: asOf).last else { return nil }
+        return try Dates.daysBetween(latest.date, asOf) > Double(trend.nextWeighInDays) ? latest.date : nil
     }
     public static func trend(_ cat: Cat, asOf: String, estimate: EnergyEstimate, series: WeightSeries) throws -> Trend {
         let weighIn: Double

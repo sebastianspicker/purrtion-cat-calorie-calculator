@@ -19,7 +19,7 @@ struct FoodLibraryView: View {
                                    energyUnit: .kcalPer100g, energySource: .label, completeness: .unknown)
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
-                .disabled(store.plan.foods.count >= 100)
+                .disabled(store.plan.foods.count >= EnergyModel.Limits.foods)
             }
             .padding(26)
         }

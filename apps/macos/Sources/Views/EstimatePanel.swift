@@ -4,6 +4,8 @@ import PurrtionCore
 /// Plain referral panel: plain icon and words, no kcal numbers, no mascot.
 struct ReferralPanel: View {
     let reasons: [ReferCode]
+    /// A trend referral that rests on weigh-ins older than the cadence says so (the referral itself stays).
+    var staleDate: String? = nil
     @Environment(\.l10n) private var l
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -12,6 +14,9 @@ struct ReferralPanel: View {
             ForEach(reasons, id: \.self) { code in
                 Label(l.msg("refer.\(code.rawValue)"), systemImage: "circle.fill")
                     .labelStyle(BulletLabelStyle())
+            }
+            if let staleDate, reasons.contains(where: { $0 == .rapidWeightChange || $0 == .kittenNotGrowing }) {
+                Text(l.t("trend.stale", ["date": l.date(staleDate)])).font(.callout)
             }
             Text(l.t("refer.outro")).font(.callout)
         }
@@ -70,7 +75,7 @@ struct EstimateSection: View {
             Text(l.t("estimate.title")).roundedHeading(.title3)
             chips
             if e.status == .refer {
-                ReferralPanel(reasons: e.reasons)
+                ReferralPanel(reasons: e.reasons, staleDate: (try? TrendAnalysis.staleTrendDate(cat, asOf: asOf, trend: result.trend)) ?? nil)
             } else if e.status == .needsInput || e.startKcal == nil {
                 needsInput
             } else {

@@ -107,7 +107,7 @@ Requires macOS 14 or later and a Swift 6 toolchain with a macOS SDK (Xcode 16 or
 ```sh
 ./script/build_and_run.sh                 # build, stage dist/Purrtion.app, launch
 ./script/build_and_run.sh --build-only    # build and stage only
-swift test                                # the Swift core tests
+swift test                                # the Swift core tests (and, on macOS, the app's quit rules)
 ```
 
 The script stages a locally ad-hoc-signed app for your machine's architecture. It is not notarised, not universal and not an App Store or Developer ID release. The package also opens in Xcode through `Package.swift`.

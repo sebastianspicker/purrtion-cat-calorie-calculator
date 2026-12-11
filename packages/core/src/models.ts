@@ -77,7 +77,7 @@ export interface PlanV1 {
 export type WarningCode = 'estimated-energy' | 'provisional-target' | 'unknown-completeness'
   | 'complementary-balance-food' | 'extras-over-10-percent' | 'over-budget';
 export interface ActivityPortion {
-  id: string; label: string; sharePercent: number; exactGrams: number; roundedGrams: number;
+  id: string; label: string; sharePercent: number; roundedGrams: number;
 }
 
 export type EstimateStatus = 'ok' | 'reference-only' | 'needs-input' | 'refer';

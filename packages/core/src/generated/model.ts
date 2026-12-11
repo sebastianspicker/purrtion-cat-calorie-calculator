@@ -6,6 +6,18 @@ export const model = {
     "daysPerYear": 365.25,
     "daysPerMonth": 30.4375
   },
+  "limits": {
+    "weightKgMin": 0.1,
+    "weightKgMax": 40,
+    "kcalMin": 1,
+    "kcalMax": 3000,
+    "mealGramsMax": 1000,
+    "mealsPerCat": 24,
+    "weighInsPerCat": 1000,
+    "foods": 100,
+    "cats": 50,
+    "activities": 12
+  },
   "allocation": {
     "extrasMaxFraction": 0.1
   },

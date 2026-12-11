@@ -19,6 +19,9 @@ struct AddCatWizard: View {
     @State private var manualTarget: Double?
     @State private var manualSource: TargetSource = .owner
     @State private var error = ""
+    /// As on the web: once the user answered anything, Cancel and Esc ask before the answers are thrown away.
+    @State private var touched = false
+    @State private var confirmCancel = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l
 
@@ -33,18 +36,32 @@ struct AddCatWizard: View {
     }
 
     private var asOf: String { store.asOf }
-    private var weightValid: Bool { weight.map { $0 >= 0.1 && $0 <= 40 } ?? false }
+    private var weightValid: Bool { weight.map(Self.inWeightRange) ?? false }
+    private static func inWeightRange(_ kg: Double) -> Bool { (EnergyModel.Limits.weightKgMin...EnergyModel.Limits.weightKgMax).contains(kg) }
+    private static func gramsInRange(_ grams: Double) -> Bool { (0...EnergyModel.Limits.mealGramsMax).contains(grams) }
+    /// As the web wizard: a value out of range stops the step it was entered on, with the range shown under the field.
+    private var detailsInRange: Bool {
+        (stage != .kitten || draft.profile.expectedAdultWeightKg.map(Self.inWeightRange) != false)
+            && (!reproductionRelevant || draft.profile.reproduction.status != .gestation
+                || draft.profile.reproduction.preBreedingWeightKg.map(Self.inWeightRange) != false)
+    }
     private func cat(target: Double, source: TargetSource) -> Cat {
         var cat = draft
-        cat.weightKg = weight ?? 0; cat.targetKcal = target; cat.targetSource = source
-        if !reproductionRelevant { cat.profile.reproduction = Reproduction() }
+        cat.name = cat.name.trimmed; cat.weightKg = weight ?? 0; cat.targetKcal = target; cat.targetSource = source
+        cat.profile.reproduction = cat.profile.savedReproduction
         // An approximate age is stored as an estimated birth date, so the cat keeps ageing.
         cat.profile = cat.profile.approximateAgeAsBirthDate(asOf: asOf)
+        // As the web wizard: an expected adult weight entered for a kitten is dropped once the age says adult (or unknown).
+        let months = ((try? Estimator.ageInDays(cat.profile, asOf: asOf)) ?? nil).map { $0 / EnergyModel.Units.daysPerMonth }
+        if !(months.map { $0 < EnergyModel.Age.kittenMaxMonths } ?? false) { cat.profile.expectedAdultWeightKg = nil }
         return cat
     }
     private func result(for cat: Cat) -> CatResult? {
         guard weightValid, invalidFields.isEmpty else { return nil }
         return store.calculate(store.plan.with(cat))?.cats.first { $0.id == cat.id }
+    }
+    private var validationError: String? {
+        do { try PlanValidator.validate(store.plan.with(cat(target: Self.placeholderTarget, source: .provisional))); return nil } catch { return l.error(error) }
     }
     /// The estimate, computed with a placeholder target.
     private var estimateResult: CatResult? { result(for: cat(target: Self.placeholderTarget, source: .provisional)) }
@@ -52,12 +69,23 @@ struct AddCatWizard: View {
     private var ageYears: Double? {
         ((try? Estimator.ageInDays(draft.profile, asOf: asOf)) ?? nil).map { floor($0 / EnergyModel.Units.daysPerYear) }
     }
-    private var reproductionRelevant: Bool { draft.profile.sex != .male && draft.profile.neutered != .yes }
+    private var reproductionRelevant: Bool { draft.profile.reproductionRelevant }
+    /// As the web wizard (`KITTEN_NEUTER_SKIP_MONTHS` in wizard.ts): a kitten under 6 months with an unknown status is not asked.
+    private static let kittenNeuterSkipMonths = 6.0
+    private var skipsNeutered: Bool {
+        let months = ((try? Estimator.ageInDays(draft.profile, asOf: asOf)) ?? nil).map { $0 / EnergyModel.Units.daysPerMonth }
+        // Never while on that step: choosing "unknown" there must not make the current step vanish.
+        return step != .neutered && draft.profile.neutered == .unknown && months.map { $0 < Self.kittenNeuterSkipMonths } == true
+    }
     private var steps: [Step] {
-        Step.allCases.filter { $0 != .details || stage == .kitten || reproductionRelevant }
+        Step.allCases.filter { ($0 != .details || stage == .kitten || reproductionRelevant) && ($0 != .neutered || !skipsNeutered) }
     }
     private var index: Int { steps.firstIndex(of: step) ?? 0 }
+    /// As the web wizard: a kitten or a pregnant or nursing cat is fed to maintain (the engine ignores the goal there).
     private var availableGoals: [Goal] {
+        let months = ((try? Estimator.ageInDays(draft.profile, asOf: asOf)) ?? nil).map { $0 / EnergyModel.Units.daysPerMonth }
+        if let months, months < EnergyModel.Age.kittenMaxMonths { return [.maintain] }
+        if reproductionRelevant, draft.profile.reproduction.status != .none { return [.maintain] }
         let bcs = draft.profile.bcs ?? 0
         return Goal.allCases.filter { $0 == .maintain || ($0 == .loss && Double(bcs) >= EnergyModel.Bcs.overweightMin)
             || ($0 == .gain && Double(bcs) == EnergyModel.Bcs.gainOnly) }
@@ -71,7 +99,7 @@ struct AddCatWizard: View {
         if choice == .estimate, canUseEstimate, let start = estimateResult?.estimate.startKcal {
             return cat(target: targetKcal(from: start), source: .provisional)
         }
-        guard let target = manualTarget, target >= 1, target <= 3000 else { return nil }
+        guard let target = manualTarget, (EnergyModel.Limits.kcalMin...EnergyModel.Limits.kcalMax).contains(target) else { return nil }
         return cat(target: target, source: manualSource)
     }
     private var canAdvance: Bool {
@@ -79,9 +107,11 @@ struct AddCatWizard: View {
         switch step {
         case .name: return !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
         // Like the web wizard, a date of birth must be picked explicitly; nothing is pre-filled.
-        case .age: return ageMode != .birthDate || draft.profile.birthDate != nil
+        // As the web wizard, "approximate" needs an age (the summary names a value out of range).
+        case .age: return ageMode == .birthDate ? draft.profile.birthDate != nil : ageMode == .unknown || draft.profile.approxAgeYears != nil
         case .weight: return weightValid
-        case .foods: return store.plan.food(draft.balanceFoodId) != nil
+        case .details: return detailsInRange
+        case .foods: return store.plan.food(draft.balanceFoodId) != nil && draft.meals.allSatisfy { Self.gramsInRange($0.grams) }
         default: return true
         }
     }
@@ -102,8 +132,15 @@ struct AddCatWizard: View {
         }
         .frame(width: 780, height: 660)
         .background(Theme.paper)
-        .onChange(of: draft.profile.bcs) { _, _ in
-            if !availableGoals.contains(draft.goal) { draft.goal = .maintain }
+        .onChange(of: draft) { touched = true }
+        .onChange(of: weight) { touched = true }
+        .onChange(of: step) { touched = true }
+        .confirmationDialog(l.t("wizard.cancelConfirm"), isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button(l.t("wizard.stop"), role: .destructive) { dismiss() }
+            Button(l.t("common.cancel"), role: .cancel) { }
+        }
+        .onChange(of: availableGoals) { _, goals in
+            if !goals.contains(draft.goal) { draft.goal = .maintain }
         }
     }
 
@@ -120,7 +157,7 @@ struct AddCatWizard: View {
 
     private var footer: some View {
         HStack {
-            Button(l.t("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(l.t("common.cancel")) { if touched { confirmCancel = true } else { dismiss() } }.keyboardShortcut(.cancelAction)
             if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert).lineLimit(2) }
             Spacer()
             Button(l.t("wizard.back")) { if index > 0 { step = steps[index - 1] } }.disabled(index == 0)
@@ -213,15 +250,23 @@ struct AddCatWizard: View {
                 if draft.profile.birthDate == nil { Text(l.t("age.pickDate")).font(.caption).foregroundStyle(Theme.muted) }
             } else if ageMode == .approximate {
                 OptionalNumberEntry(label: l.t("field.approxAge"), key: "approx-age", value: $draft.profile.approxAgeYears, invalidFields: $invalidFields)
+                if draft.profile.approxAgeYears == nil { Text(l.t("wizard.age.approxMissing")).font(.caption).foregroundStyle(Theme.muted) }
             }
         }
         .formStyle(.grouped).scrollDisabled(true)
     }
 
+    @ViewBuilder private func weightRangeNote(_ kg: Double?) -> some View {
+        if let kg, !Self.inWeightRange(kg) {
+            Text(l.t("wizard.weightRange", ["kg": l.kg(kg), "min": l.num(EnergyModel.Limits.weightKgMin), "max": l.num(EnergyModel.Limits.weightKgMax)]))
+                .font(.caption).foregroundStyle(Theme.alert)
+        }
+    }
+
     private var weightStep: some View {
         Form {
             OptionalNumberEntry(label: l.t("field.weightKg"), key: "weight", value: $weight, invalidFields: $invalidFields, maxDecimals: 3)
-            if let weight, !weightValid { Text(l.t("wizard.weightRange", ["kg": l.kg(weight)])).font(.caption).foregroundStyle(Theme.alert) }
+            weightRangeNote(weight)
             Label(l.t("wizard.weightTip"), systemImage: "lightbulb").font(.callout).foregroundStyle(Theme.muted)
         }
         .formStyle(.grouped).scrollDisabled(true)
@@ -275,6 +320,7 @@ struct AddCatWizard: View {
             if stage == .kitten {
                 OptionalNumberEntry(label: l.t("field.expectedAdult"), key: "adult", value: $draft.profile.expectedAdultWeightKg,
                                     invalidFields: $invalidFields, maxDecimals: 3)
+                weightRangeNote(draft.profile.expectedAdultWeightKg)
                 Text(l.t("wizard.expectedAdultHelp")).font(.caption).foregroundStyle(Theme.muted)
             }
             if reproductionRelevant {
@@ -284,6 +330,7 @@ struct AddCatWizard: View {
                 if draft.profile.reproduction.status == .gestation {
                     OptionalNumberEntry(label: l.t("field.preBreeding"), key: "pre-breeding",
                                         value: $draft.profile.reproduction.preBreedingWeightKg, invalidFields: $invalidFields, maxDecimals: 3)
+                    weightRangeNote(draft.profile.reproduction.preBreedingWeightKg)
                 }
                 if draft.profile.reproduction.status == .lactation {
                     OptionalIntPicker(label: l.t("field.litterSize"), range: 1...12, value: $draft.profile.reproduction.litterSize)
@@ -336,7 +383,10 @@ struct AddCatWizard: View {
                         NumberEntry(label: l.t("field.gramsEaten"), key: row.id, value: meal.grams, invalidFields: $invalidFields)
                             .frame(width: 140)
                         Button(l.t("common.remove"), role: .destructive) { draft.meals.removeAll { $0.id == row.id } }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.borderless).accessibilityLabel("\(l.t("common.remove")) \(row.label)")
+                    }
+                    if !Self.gramsInRange(row.grams) {
+                        Text(l.t("wizard.gramsRange", ["max": l.num(EnergyModel.Limits.mealGramsMax)])).font(.caption).foregroundStyle(Theme.alert)
                     }
                 }
                 Button(l.t("editor.addMeal"), systemImage: "plus") {
@@ -344,7 +394,7 @@ struct AddCatWizard: View {
                     draft.meals.append(Meal(id: newId("meal"), label: l.t("wizard.mealLabel", ["n": String(draft.meals.count + 1)]),
                                             foodId: food.id, grams: 0))
                 }
-                .disabled(draft.meals.count >= 24)
+                .disabled(draft.meals.count >= EnergyModel.Limits.mealsPerCat)
                 Text(l.t("editor.mealsHelp")).font(.caption).foregroundStyle(Theme.muted)
             }
         }
@@ -383,6 +433,8 @@ struct AddCatWizard: View {
             }
         } else {
             Text(l.t("editor.invalidPreview")).foregroundStyle(Theme.muted)
+            // Name the value that blocks the preview (as the cat editor does), so nobody has to guess which step to revisit.
+            if weightValid, invalidFields.isEmpty, let message = validationError { Text(message).font(.caption).foregroundStyle(Theme.alert) }
         }
     }
 
@@ -417,7 +469,7 @@ struct AddCatWizard: View {
             try store.save(store.plan.with(cat))
             onCreated(cat.id)
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = l.error(error) }
     }
 }
 
@@ -467,13 +519,19 @@ struct QuickAddCatView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 460)
+        // A failed Create's message must not outlive the edit that fixes it (as in the editors).
+        .onChange(of: name) { error = "" }
+        .onChange(of: weight) { error = "" }
+        .onChange(of: target) { error = "" }
+        .onChange(of: source) { error = "" }
+        .onChange(of: balanceFoodId) { error = "" }
     }
 
     private func create() {
         guard let weight, let target else { return }
-        let cat = Cat(id: newId("cat"), name: name, weightKg: weight, goal: .maintain, targetKcal: target, targetSource: source,
+        let cat = Cat(id: newId("cat"), name: name.trimmed, weightKg: weight, goal: .maintain, targetKcal: target, targetSource: source,
                       extraKcal: 0, balanceFoodId: balanceFoodId, meals: [])
         do { try store.save(store.plan.with(cat)); onCreated(cat.id); dismiss() }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = l.error(error) }
     }
 }

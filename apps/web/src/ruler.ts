@@ -1,7 +1,7 @@
 import { h, s } from './dom.js';
 import { t, num } from './i18n.js';
 /** Values drawn on the energy ruler; any may be null. kcal/day. */
-export interface RulerData {
+interface RulerData {
   lowKcal: number | null; highKcal: number | null; startKcal: number | null; floorKcal: number | null;
   bandLowKcal: number | null; bandHighKcal: number | null; targetKcal: number | null;
 }

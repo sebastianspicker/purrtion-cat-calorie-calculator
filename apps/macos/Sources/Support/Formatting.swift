@@ -4,9 +4,12 @@ import PurrtionCore
 /// A new plan-unique id such as `cat-1A2B…`.
 func newId(_ prefix: String) -> String { "\(prefix)-\(UUID().uuidString)" }
 
-/// Whole kcal for a target, inside the validator's 1–3000 range.
+/// Text as saved: surrounding spaces and line breaks removed, as the web app's `formText`.
+extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
+
+/// Whole kcal for a target, inside the validator's kcal range.
 /// Rounds up so a target taken from an estimate stays at or above the engine's floor (140.435 would otherwise become 140).
-func targetKcal(from value: Double) -> Double { min(3000, max(1, value.rounded(.up))) }
+func targetKcal(from value: Double) -> Double { min(EnergyModel.Limits.kcalMax, max(EnergyModel.Limits.kcalMin, value.rounded(.up))) }
 
 /// A binding to the element with `id`, looked up on every access so a row that has just been removed neither crashes nor writes back.
 func elementBinding<Element: Identifiable & Sendable>(_ list: Binding<[Element]>, id: Element.ID, fallback: Element) -> Binding<Element>
@@ -36,15 +39,10 @@ extension Food {
     }
 }
 
-typealias IdealWeightSourceChoice = ProfileIdealWeightSource
-
 /// Access to `Profile.idealWeightSource` (veterinarian | estimate | nil, ENGINE.md §1 D3).
 /// A stored ideal weight without a source counts as the veterinarian's, as in the decoder.
 enum ProfileAdapter {
-    static func idealWeightSource(_ profile: Profile) -> IdealWeightSourceChoice? {
+    static func idealWeightSource(_ profile: Profile) -> ProfileIdealWeightSource? {
         profile.idealWeightKg == nil ? nil : profile.idealWeightSource ?? .veterinarian
-    }
-    static func setIdealWeightSource(_ profile: inout Profile, _ source: IdealWeightSourceChoice?) {
-        profile.idealWeightSource = source
     }
 }

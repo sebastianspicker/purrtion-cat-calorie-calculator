@@ -5,13 +5,13 @@ import { t, msg, type UiKey } from './i18n.js';
  * LaTeX built from `energyModel` constants (docs/ENGINE.md §8): coefficients are never typed literally here.
  * Only numbers (formatted by texNumber) and app-owned i18n words (escaped by word()) are interpolated.
  */
-export interface Formula { latex: string; caption?: string }
+interface Formula { latex: string; caption?: string }
 const KCAL = '\\ \\mathrm{kcal/d}';
 const KG = '\\ \\mathrm{kg}';
 /** A constant with up to 4 decimals. */
 const c = (value: number) => n(value, 4);
 /** An app-owned word inside \text{}; LaTeX specials are escaped. */
-export function word(key: UiKey): string {
+function word(key: UiKey): string {
   return `\\text{${t(key).replace(/[\\{}$&#^_%~]/g, ch => `\\${ch === '\\' ? 'textbackslash ' : ch}`)}}`;
 }
 const pow = (base: string, exponent: number) => `${base}^{${c(exponent)}}`;

@@ -42,7 +42,8 @@ function swiftEnum(name, object, indent) {
       lines.push(`${pad}    public static let ${key}: [String: ${swiftType(Object.values(value)[0], true)}] = [`, ...entries, `${pad}    ]`);
       continue;
     }
-    lines.push(`${pad}    public static let ${key}: ${swiftType(value, key === 'version')} = ${swiftValue(value)}`);
+    // Limits: counts are compared with `.count` (Int); weight, kcal and gram bounds stay Double even when whole (40, 3000).
+    lines.push(`${pad}    public static let ${key}: ${swiftType(value, key === 'version' || (name === 'Limits' && !/(kg|kcal|grams)(min|max)$/i.test(key)))} = ${swiftValue(value)}`);
   }
   lines.push(`${pad}}`); return lines;
 }

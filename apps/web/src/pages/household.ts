@@ -1,5 +1,5 @@
-import { calculatePlan, todayLocalISO, type Activity } from '../../../../packages/core/src/index.js';
-import { h, button, field, formText, formNumber, markDirty, table, notice, errorText, newId, chip } from '../dom.js';
+import { calculatePlan, todayLocalISO, energyModel, type Activity } from '../../../../packages/core/src/index.js';
+import { h, button, removeButton, field, formText, formNumber, markDirty, table, notice, errorText, newId, chip } from '../dom.js';
 import { t, msg, num } from '../i18n.js';
 import { avatar } from '../mascot.js';
 import type { AppContext } from '../context.js';
@@ -51,12 +51,12 @@ function activityEditor(ctx: AppContext): HTMLElement {
     const element = h('div', { class: 'activity-row', 'data-id': activity.id },
       field(t('activity.label'), `${activity.id}-label`, activity.label),
       field(t('activity.share'), `${activity.id}-share`, activity.sharePercent, { numeric: true, maxDecimals: 2, unit: '%' }));
-    element.append(button(t('ui.remove'), () => { element.remove(); form.dataset.dirty = 'true'; }, 'button subtle'));
+    element.append(removeButton(`${activity.id}-label`, () => { element.remove(); form.dataset.dirty = 'true'; }));
     return element;
   }
   rows.append(...ctx.store.plan.activities.map(row));
   const add = button(t('activity.add'), () => {
-    if (rows.children.length >= 12) { error.textContent = t('activity.max'); return; }
+    if (rows.children.length >= energyModel.limits.activities) { error.textContent = t('activity.max', { max: String(energyModel.limits.activities) }); return; }
     rows.append(row({ id: newId('activity'), label: t('activity.new'), sharePercent: 0 })); form.dataset.dirty = 'true';
   }, 'button subtle');
   form.append(rows, h('p', { class: 'caption' }, t('activity.help')), error,
@@ -69,7 +69,9 @@ function activityEditor(ctx: AppContext): HTMLElement {
         const id = element.dataset.id!;
         return { id, label: formText(form, `${id}-label`), sharePercent: formNumber(form, `${id}-share`, t('activity.share'), 2) };
       });
-      ctx.store.commit({ ...ctx.store.plan, activities }); form.dataset.dirty = 'false'; ctx.render();
+      if (!activities.length) throw new Error(t('activity.min'));
+      if (ctx.store.commit({ ...ctx.store.plan, activities })) ctx.notify(t('activities.saved'), 'success');
+      form.dataset.dirty = 'false'; ctx.render();
     } catch (err) { error.textContent = errorText(err); }
   });
   details.append(form); return details;

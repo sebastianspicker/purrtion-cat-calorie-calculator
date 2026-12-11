@@ -24,6 +24,12 @@ test('browser store: restore a saved versioned plan', () => {
   storage({[KEY]: JSON.stringify(next)});
   assert.equal(new PlanStore(sample).plan.cats[0].name, 'Saved name');
 });
+test('browser store: a saved plan loads with values rounded to what the fields accept', () => {
+  const next = structuredClone(sample); next.cats[0].extraKcal = 12.3456; next.cats[0].weightKg = 4.12345;
+  storage({[KEY]: JSON.stringify(next)});
+  const cat = new PlanStore(sample).plan.cats[0];
+  assert.deepEqual([cat.extraKcal, cat.weightKg], [12.35, 4.123]);
+});
 test('browser store: commit persists a validated independent copy', () => {
   const map = storage(); const store = new PlanStore(sample); const next = structuredClone(sample);
   next.cats[0].extraKcal = 20; store.commit(next); next.cats[0].extraKcal = 100;
@@ -46,15 +52,15 @@ test('browser store: damaged data is retained until explicitly replaced and back
 });
 test('browser store: disabled storage degrades to explicit in-memory-only mode', () => {
   Object.defineProperty(globalThis, 'localStorage', {configurable: true, get() { throw new Error('Denied'); }});
-  const store = new PlanStore(sample); assert.match(store.message, /unavailable/);
+  const store = new PlanStore(sample); assert.equal(store.notice, 'storage-unavailable');
   const next = structuredClone(sample); next.cats[0].extraKcal = 10; store.commit(next);
-  assert.equal(store.plan.cats[0].extraKcal, 10); assert.match(store.message, /could not be saved/);
+  assert.equal(store.plan.cats[0].extraKcal, 10); assert.equal(store.notice, 'save-failed');
 });
 test('browser store: a failed backup never overwrites damaged saved data', () => {
   const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
   localStorage.setItem = () => { throw new Error('Quota exceeded'); };
   store.commit(sample, true); assert.equal(map.get(KEY), 'broken');
-  assert.equal(store.recoveryMode, true); assert.match(store.message, /could not be saved/);
+  assert.equal(store.recoveryMode, true); assert.equal(store.notice, 'save-failed');
 });
 test('browser store: falls back to the v1 key, migrates in memory, and never deletes it', () => {
   const legacy = structuredClone(v1Sample); legacy.cats[0].name = 'Legacy name';
@@ -89,7 +95,6 @@ test('browser store: another tab’s save with a dirty form keeps memory and war
   map.set(KEY, JSON.stringify(other));
   assert.equal(store.external(KEY, JSON.stringify(other), true), 'conflict');
   assert.equal(store.plan.cats[0].name, sample.cats[0].name); assert.equal(store.notice, 'external-conflict');
-  assert.match(store.message, /another tab/);
   const mine = structuredClone(sample); mine.cats[0].extraKcal = 15; store.commit(mine);
   assert.equal(store.notice, ''); assert.equal(JSON.parse(map.get(KEY)).cats[0].extraKcal, 15);
 });
@@ -119,6 +124,24 @@ test('browser store: commit returns false in recovery mode and true once the dam
   const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
   assert.equal(store.commit(sample), false); assert.equal(map.get(KEY), 'broken'); assert.equal(store.notice, 'saved-unreadable');
   assert.equal(store.commit(sample, true), true); assert.equal(store.recoveryMode, false);
+});
+test('browser store: a commit that did not persist leaves the plan unsaved until one does', () => {
+  const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
+  assert.equal(store.unsaved, false);
+  store.commit(sample); assert.equal(store.unsaved, true); assert.equal(map.get(KEY), 'broken');
+  store.commit(sample, true); assert.equal(store.unsaved, false);
+  const setItem = localStorage.setItem; localStorage.setItem = () => { throw new Error('Quota exceeded'); };
+  store.commit(sample); assert.equal(store.unsaved, true);
+  localStorage.setItem = setItem; store.reload(); assert.equal(store.unsaved, false);
+});
+test('browser store: a plan saved in another tab replaces a write that failed here, and its notice', () => {
+  storage(); const store = new PlanStore(sample); const setItem = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('Quota exceeded'); };
+  const mine = structuredClone(sample); mine.cats[0].extraKcal = 15; store.commit(mine);
+  assert.equal(store.unsaved, true); assert.equal(store.notice, 'save-failed'); localStorage.setItem = setItem;
+  const other = structuredClone(sample); other.cats[0].name = 'Renamed elsewhere';
+  assert.equal(store.external(KEY, JSON.stringify(other), false), 'reloaded');
+  assert.equal(store.unsaved, false); assert.equal(store.notice, '');
 });
 test('browser store: commit returns false when storage is unavailable', () => {
   Object.defineProperty(globalThis, 'localStorage', {configurable: true, get() { throw new Error('Denied'); }});
@@ -172,4 +195,57 @@ test('browser store: later imports never erase the kept copy of unreadable data'
   store.commit(first, true); assert.equal(map.get(`${KEY}.recovery`), 'broken');
   const firstSaved = map.get(KEY); store.commit(sample, true);
   assert.equal(store.backupJSON('recovery'), 'broken'); assert.equal(store.backupJSON('previous'), firstSaved);
+});
+test('browser store: reset to the sample, then an import, still keeps the real plan in .previous', () => {
+  const real = structuredClone(sample); real.cats[0].name = 'My real cat';
+  const map = storage({ [KEY]: JSON.stringify(real) }); const store = new PlanStore(sample);
+  store.commit(sample, true); // reset
+  const imported = structuredClone(sample); imported.cats[0].name = 'Imported';
+  store.commit(imported, true);
+  assert.equal(JSON.parse(map.get(`${KEY}.previous`)).cats[0].name, 'My real cat');
+});
+test('browser store: another tab saving the sample ends recovery mode here too', () => {
+  storage({ [KEY]: 'broken' }); const store = new PlanStore(sample);
+  assert.equal(store.recoveryMode, true);
+  // The plan in memory is the sample already, but the readable save elsewhere replaced the damaged data.
+  assert.equal(store.external(KEY, JSON.stringify(sample), false), 'reloaded');
+  assert.equal(store.recoveryMode, false); assert.equal(store.notice, '');
+});
+test('browser store: a save after a missed storage event raises the conflict first, then overwrites knowingly', () => {
+  const map = storage({[KEY]: JSON.stringify(sample)}); const store = new PlanStore(sample);
+  const other = structuredClone(sample); other.cats[0].name = 'Saved in another tab';
+  map.set(KEY, JSON.stringify(other)); // no external() call: the event never arrived (e.g. page restored from the back/forward cache)
+  const mine = structuredClone(sample); mine.cats[0].name = 'Mine';
+  assert.equal(store.commit(mine), false);
+  assert.equal(store.notice, 'save-conflict'); assert.equal(JSON.parse(map.get(KEY)).cats[0].name, 'Saved in another tab');
+  assert.equal(store.plan.cats[0].name, 'Mine'); assert.equal(store.unsaved, true);
+  // Leaving a clean page discards nothing: the change that was just refused (e.g. a new cat) stays until it is saved.
+  assert.equal(store.discardEdits(), false); assert.equal(store.plan.cats[0].name, 'Mine');
+  assert.equal(store.commit(mine), true);
+  assert.equal(JSON.parse(map.get(KEY)).cats[0].name, 'Mine'); assert.equal(store.notice, '');
+});
+test('browser store: a failed write is not mistaken for another tab\'s save on the next commit', () => {
+  const map = storage({[KEY]: JSON.stringify(sample)}); const store = new PlanStore(sample);
+  const set = localStorage.setItem; localStorage.setItem = () => { throw new Error('quota'); };
+  const next = structuredClone(sample); next.cats[0].name = 'Retry';
+  assert.equal(store.commit(next), false); assert.equal(store.notice, 'save-failed');
+  localStorage.setItem = set;
+  assert.equal(store.commit(next), true); assert.equal(JSON.parse(map.get(KEY)).cats[0].name, 'Retry');
+});
+test('browser store: in recovery mode, a readable save from another tab during unsaved edits ends recovery, so Save overwrites it knowingly', () => {
+  const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
+  assert.equal(store.recoveryMode, true);
+  const other = structuredClone(sample); other.cats[0].name = 'Other'; const otherText = JSON.stringify(other); map.set(KEY, otherText);
+  assert.equal(store.external(KEY, otherText, true), 'conflict'); assert.equal(store.notice, 'external-conflict');
+  const mine = structuredClone(sample); mine.cats[0].name = 'Mine';
+  assert.equal(store.commit(mine), true); assert.equal(JSON.parse(map.get(KEY)).cats[0].name, 'Mine');
+});
+test('browser store: an explicit discard after a refused save shows the other tab’s plan; leaving the page does not', () => {
+  const map = storage({[KEY]: JSON.stringify(sample)}); const store = new PlanStore(sample);
+  const other = structuredClone(sample); other.cats[0].name = 'Saved in another tab'; map.set(KEY, JSON.stringify(other));
+  const mine = structuredClone(sample); mine.cats[0].name = 'Mine';
+  assert.equal(store.commit(mine), false); assert.equal(store.notice, 'save-conflict');
+  assert.equal(store.discardEdits(), false); assert.equal(store.plan.cats[0].name, 'Mine');
+  assert.equal(store.discardEdits(true), true);
+  assert.equal(store.plan.cats[0].name, 'Saved in another tab'); assert.equal(store.notice, ''); assert.equal(store.unsaved, false);
 });

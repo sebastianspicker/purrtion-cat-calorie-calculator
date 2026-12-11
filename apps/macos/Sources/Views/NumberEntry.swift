@@ -3,11 +3,10 @@ import Foundation
 
 /// Parses a plain decimal with a point or comma, deliberately without thousands separators.
 /// At most `maxDecimals` decimal places, so "1,200" in a kcal field is rejected instead of read as 1.2
-/// (same rule as the website's `decimal()`).
-func parseDecimal(_ text: String, maxDecimals: Int = 2) -> Double? {
+/// (same rule as the website's `decimal()`). Whole-number fields use pickers, so `maxDecimals` is at least 1.
+func parseDecimal(_ text: String, maxDecimals n: Int = 2) -> Double? {
     let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let n = max(0, maxDecimals)
-    let pattern = n == 0 ? "^[0-9]+[.,]?\\z" : "^([0-9]+([.,][0-9]{0,\(n)})?|[.,][0-9]{1,\(n)})\\z"
+    let pattern = "^([0-9]+([.,][0-9]{0,\(n)})?|[.,][0-9]{1,\(n)})\\z"
     guard cleaned.range(of: pattern, options: .regularExpression) != nil,
           let result = Double(cleaned.replacingOccurrences(of: ",", with: ".")), result.isFinite else { return nil }
     return result
@@ -38,7 +37,7 @@ struct NumberEntry: View {
                 }
                 .onDisappear { invalidFields.remove(key) }
             if invalidFields.contains(key) {
-                Text(l.t("entry.invalidNumber")).font(.caption2).foregroundStyle(Theme.alert)
+                Text(l.t("entry.invalidDecimals", ["max": String(maxDecimals)])).font(.caption2).foregroundStyle(Theme.alert)
             }
         }
     }
@@ -71,7 +70,7 @@ struct OptionalNumberEntry: View {
                 }
                 .onDisappear { invalidFields.remove(key) }
             if invalidFields.contains(key) {
-                Text(l.t("entry.invalidNumber")).font(.caption2).foregroundStyle(Theme.alert)
+                Text(l.t("entry.invalidDecimals", ["max": String(maxDecimals)])).font(.caption2).foregroundStyle(Theme.alert)
             }
         }
     }

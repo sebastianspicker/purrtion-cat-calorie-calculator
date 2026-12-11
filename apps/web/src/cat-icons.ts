@@ -15,7 +15,7 @@ const line = (d: string, width = 1.6) =>
 const dot = (cx: number, cy: number, r: number) => s('circle', { cx, cy, r, fill: INK });
 const bowLoop = (d: string) => solid('path', { d }, SAKURA);
 
-export const iconDrawings: Record<CatIcon, () => SVGElement[]> = {
+const iconDrawings: Record<CatIcon, () => SVGElement[]> = {
   moon: () => [solid('path', { d: 'M14.6 3.8 A8.4 8.4 0 1 0 20.2 15.6 A6.6 6.6 0 0 1 14.6 3.8 Z' }, YOLK), dot(18.6, 5.4, 1)],
   scale: () => [
     solid('path', { d: 'M5.4 9.2 H18.6 C18.1 12.4 15.4 13.6 12 13.6 C8.6 13.6 5.9 12.4 5.4 9.2 Z' }, SAKURA_LIGHT),
@@ -55,7 +55,7 @@ export const iconDrawings: Record<CatIcon, () => SVGElement[]> = {
     solid('circle', { cx: 12, cy: 12, r: 2 }, SAKURA_LIGHT)],
 };
 /** A free-standing icon (for the picker). Decorative: the control that holds it carries the name. */
-export function catIconSvg(icon: CatIcon, size = 24): SVGElement {
+export function catIconSvg(icon: CatIcon, size: number): SVGElement {
   return s('svg', { class: 'cat-icon', viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', focusable: 'false' }, ...iconDrawings[icon]());
 }
 /** The round badge shown at the corner of an avatar: white disc, 1.5 px ink ring, the icon inset inside it. */

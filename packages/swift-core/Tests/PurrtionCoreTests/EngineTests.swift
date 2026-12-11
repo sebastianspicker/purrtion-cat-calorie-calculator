@@ -169,6 +169,28 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(Dates.todayLocal(now), String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!))
         XCTAssertEqual(Dates.calendar.identifier, .gregorian)
     }
+    func testAnOldRapidChangeKeepsItsReferralAndNamesItsDate() throws {
+        let old = cat({ $0.weightLog = [WeightEntry(id: "a", date: "2025-01-01", weightKg: 4, bcs: nil), WeightEntry(id: "b", date: "2025-01-29", weightKg: 4.4, bcs: nil)] })
+        let e = try estimate(old), trend = try TrendAnalysis.trend(old, asOf: asOf, estimate: e, series: TrendAnalysis.weightSeries(old, asOf: asOf))
+        XCTAssertEqual(try TrendAnalysis.stops(old, series: TrendAnalysis.weightSeries(old, asOf: asOf), stage: .adult), [.rapidWeightChange], "the referral stays")
+        XCTAssertEqual(try TrendAnalysis.staleTrendDate(old, asOf: asOf, trend: trend), "2025-01-29")
+        let fresh = cat({ $0.weightLog = [WeightEntry(id: "a", date: day(-28), weightKg: 4, bcs: nil)] })
+        let freshTrend = try TrendAnalysis.trend(fresh, asOf: asOf, estimate: estimate(fresh), series: TrendAnalysis.weightSeries(fresh, asOf: asOf))
+        XCTAssertNil(try TrendAnalysis.staleTrendDate(fresh, asOf: asOf, trend: freshTrend))
+    }
+    func testSameDateWeighInsPickTheLargerIdAsLatest() throws {
+        let a = WeightEntry(id: "a", date: day(-1), weightKg: 4, bcs: nil), b = WeightEntry(id: "b", date: day(-1), weightKg: 4.2, bcs: nil)
+        for log in [[a, b], [b, a]] {
+            XCTAssertEqual(try TrendAnalysis.weightSeries(cat({ $0.weightLog = log }), asOf: asOf).latest?.id, "b")
+        }
+    }
+    func testTodayLocalUsesTheGivenTimeZone() throws {
+        // 2026-01-05T23:30Z is already the 6th in Auckland and still the 5th in Los Angeles.
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-05T23:30:00Z"))
+        XCTAssertEqual(Dates.todayLocal(instant, timeZone: try XCTUnwrap(TimeZone(identifier: "Pacific/Auckland"))), "2026-01-06")
+        XCTAssertEqual(Dates.todayLocal(instant, timeZone: try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))), "2026-01-05")
+        XCTAssertEqual(Dates.todayLocal(instant, timeZone: try XCTUnwrap(TimeZone(identifier: "UTC"))), "2026-01-05")
+    }
     func testFoodAnchors() {
         near(FoodAnalysis.meKcalPer100g(wet), 99.2455); round2(FoodAnalysis.meKcalPer100g(wet), 99.25)
         near(FoodAnalysis.atwaterKcalPer100g(wet), 93.25)
@@ -249,6 +271,10 @@ final class EngineTests: XCTestCase {
         let series = try TrendAnalysis.weightSeries(neutered, asOf: asOf)
         XCTAssertEqual(try TrendAnalysis.trend(neutered, asOf: asOf, estimate: estimate(neutered), series: series).nextWeighInDays, 14)
         XCTAssertFalse(try estimate(cat({ _ in }, { $0.neuteredDate = day(-183) })).notes.contains(.recentlyNeutered))
+        // An imported date on a cat that is not (known to be) neutered is ignored, as the editors clear it.
+        for status in [Neutered.no, .unknown] {
+            XCTAssertFalse(try estimate(cat({ _ in }, { $0.neutered = status; $0.neuteredDate = day(-20) })).notes.contains(.recentlyNeutered))
+        }
     }
     func testChronicFlagsGiveReferenceOnly() throws {
         let e = try estimate(cat({ $0.weightKg = 5; $0.goal = .loss }, { $0.bcs = 8; $0.medical = [.diabetes] }))
@@ -259,7 +285,7 @@ final class EngineTests: XCTestCase {
         let c = cat({ $0.weightLog = [WeightEntry(id: "old", date: day(-60), weightKg: 3), WeightEntry(id: "a", date: day(-28), weightKg: 4),
             WeightEntry(id: "b", date: day(-14), weightKg: 3.9), WeightEntry(id: "c", date: day(0), weightKg: 3.85), WeightEntry(id: "future", date: day(1), weightKg: 9)] })
         let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
-        XCTAssertEqual(s.entries.count, 4); XCTAssertEqual(s.window.count, 3); XCTAssertEqual(s.spanDays, 28)
+        XCTAssertEqual(s.entries.count, 4); XCTAssertEqual(s.spanDays, 28) // the window starts at "a": "old" would make the change +28 %
         // Explicit types: Swift 6.1 times out type-checking the untyped one-line form (F-28).
         let xs: [Double] = [0, 14, 28], ys: [Double] = [4, 3.9, 3.85]
         let my: Double = ys.reduce(0, +) / 3
@@ -390,8 +416,8 @@ final class EngineTests: XCTestCase {
         let codes: [String: [String]] = [
             "warning": WarningCode.allCases.map(\.rawValue), "refer": ReferCode.allCases.map(\.rawValue), "missing": InputCode.allCases.map(\.rawValue),
             "note": NoteCode.allCases.map(\.rawValue), "food": FoodWarningCode.allCases.map(\.rawValue),
-            "nutrition": ["ok", "incomplete-data", "not-applicable"] + NutritionWarningCode.allCases.map(\.rawValue) + NutritionNoteCode.allCases.map(\.rawValue),
-            "idealWeight": IdealWeightSource.allCases.map(\.rawValue), "icon": CatIcon.allCases.map(\.rawValue),
+            "nutrition": ["ok", "incomplete-data"] + NutritionWarningCode.allCases.map(\.rawValue) + NutritionNoteCode.allCases.map(\.rawValue),
+            "idealWeight": ["estimate"], "icon": CatIcon.allCases.map(\.rawValue),
             "action": SuggestionAction.allCases.map(\.rawValue), "status": EstimateStatus.allCases.map(\.rawValue),
             "equation": EquationId.allCases.map(\.rawValue)]
         for (prefix, list) in codes.sorted(by: { $0.key < $1.key }) { for code in list { for locale in ["en", "de"] {
@@ -427,5 +453,6 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(try Estimator.stageOf(cat, asOf: "2027-11-06"), .adult)
         var old = cat.profile; old.birthDate = nil; old.approxAgeYears = 31
         XCTAssertEqual(old.approximateAgeAsBirthDate(asOf: "2026-11-06"), old, "out-of-range ages stay for the validator to reject")
+        for years in [Double.nan, -1, .infinity, 30.01, 1e300] { XCTAssertNil(Dates.birthDate(fromAgeYears: years, asOf: "2026-11-06"), "\(years)") }
     }
 }

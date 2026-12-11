@@ -11,5 +11,6 @@ var targets: [Target] = [
 #if os(macOS)
 products.append(.executable(name: "Purrtion", targets: ["Purrtion"]))
 targets.append(.executableTarget(name: "Purrtion", dependencies: ["PurrtionCore"], path: "apps/macos/Sources"))
+targets.append(.testTarget(name: "PurrtionAppTests", dependencies: ["Purrtion", "PurrtionCore"], path: "apps/macos/Tests/PurrtionAppTests"))
 #endif
 let package = Package(name: "Purrtion", platforms: [.macOS(.v14)], products: products, targets: targets)

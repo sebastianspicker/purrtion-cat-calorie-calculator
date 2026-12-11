@@ -2,7 +2,7 @@ import Foundation
 import PurrtionCore
 
 /// One line of "Why this number": a plain-text formula with the cat's values substituted, plus an optional caption.
-struct FormulaLine: Identifiable, Hashable {
+struct FormulaLine: Identifiable {
     let id: Int
     let text: String
     let caption: String?
@@ -91,8 +91,6 @@ enum Formulas {
             let factor = week <= L.weekFactors.count ? L.weekFactors[week - 1] : L.lateWeekFactor
             lines.append(("\(start) = \(c(L.k)) × \(n(bw, 2))^\(c(x)) + \(c(L.litterC[tier])) × \(n(bw, 2)) × \(c(factor)) = \(n(startKcal))\(unit)",
                           l.t("why.lactation", ["litter": String(litter), "week": String(week)])))
-        @unknown default:
-            lines.append(("\(start) = \(n(startKcal))\(unit)", nil))
         }
         lines.append(("\(range) = \(n(low)) – \(n(high))\(unit)", nil))
         if let floorKcal = e.floorKcal, let ibw {
@@ -107,8 +105,8 @@ enum Formulas {
 
     /// Short labels for the SCIENCE.md reference numbers used in `EnergyModel.references`.
     static let referenceLabels: [Int: String] = [
-        1: "FEDIAF 2025", 2: "NRC 2006", 4: "AAHA 2021", 5: "AAHA 2014", 9: "Merck Veterinary Manual", 13: "Fontaine 2012",
-        21: "Hall et al. 2013", 22: "Jewell & Jackson 2023", 25: "Vecchiato et al. 2021", 27: "Menniti et al. 2026", 40: "Godfrey et al. 2022",
+        1: "FEDIAF 2025", 2: "NRC 2006", 4: "AAHA 2021", 5: "AAHA 2014", 13: "Fontaine 2012",
+        27: "Menniti et al. 2026", 40: "Godfrey et al. 2022",
     ]
     /// "[1] FEDIAF 2025; [2] NRC 2006" for an equation id.
     static func citation(_ id: String) -> String {

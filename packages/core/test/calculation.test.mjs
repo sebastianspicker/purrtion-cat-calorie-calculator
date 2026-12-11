@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { calculatePlan, parsePlan, parsePlanJSON, planToJSON, planToCSV, kcalPerGram, energyInUnit, rer, allocateRounded, PlanError } from '../../../dist/web/packages/core/src/index.js';
+import { calculatePlan, parsePlan, parsePlanJSON, roundToEditorPrecision, planToJSON, planToCSV, kcalPerGram, energyInUnit, rer, allocateRounded, PlanError } from '../../../dist/web/packages/core/src/index.js';
 const seed = JSON.parse(readFileSync(new URL('../../../shared/default-plan.json', import.meta.url), 'utf8'));
 const v1Vectors = JSON.parse(readFileSync(new URL('./fixtures/golden-cases-v1.json', import.meta.url), 'utf8'));
 const asOf = '2026-10-09', opts = { asOf };
@@ -98,6 +98,34 @@ test('whole-gram household total sums rounded containers, not rounded household 
 });
 test('allocation uses stable tie-breaks and preserves the rounded ration', () => {
   assert.deepEqual(allocateRounded(5, [{ id: 'a', label: 'A', sharePercent: 50 }, { id: 'b', label: 'B', sharePercent: 50 }]), [3, 2]);
+  // 36.4, 204.2 and 9.4 g: the .4 fractions differ only by float noise, so activity order decides.
+  assert.deepEqual(allocateRounded(250, [{ id: 'a', label: 'A', sharePercent: 14.56 }, { id: 'b', label: 'B', sharePercent: 81.68 }, { id: 'c', label: 'C', sharePercent: 3.76 }]), [37, 204, 9]);
+});
+test('roundToEditorPrecision rounds values to what the editors accept (same as Swift)', () => {
+  const p = clone(); const c = p.cats[0];
+  Object.assign(c, { weightKg: 4.12345, targetKcal: 189.9951, extraKcal: 0.0001 }); c.meals[0].grams = 85.126;
+  c.profile.idealWeightKg = 4.0006; c.weightLog = [{ id: 'w1', date: '2026-01-01', weightKg: 4.2004, bcs: null }];
+  p.foods[0].energyPerUnit = 93.60816;
+  const r = roundToEditorPrecision(parsePlan(p)), rc = r.cats[0];
+  assert.deepEqual([rc.weightKg, rc.targetKcal, rc.extraKcal, rc.meals[0].grams, rc.profile.idealWeightKg, rc.weightLog[0].weightKg, r.foods[0].energyPerUnit],
+    [4.123, 190, 0, 85.13, 4.001, 4.2, 93.6082]);
+  assert.ok(!Object.is(rc.extraKcal, -0) && planToJSON(r).includes('"extraKcal": 0,'));
+  assert.deepEqual(roundToEditorPrecision(r), r, 'idempotent');
+  assert.equal(parsePlan(p).cats[0].weightKg, 4.12345, 'the engine itself keeps exact values');
+});
+test('roundToEditorPrecision also rounds shares (still 100 %) and analysis percentages, unless the result would be invalid (same as Swift)', () => {
+  const p = clone();
+  p.activities = [{ id: 'a', label: 'A', sharePercent: 33.333 }, { id: 'b', label: 'B', sharePercent: 33.333 }, { id: 'c', label: 'C', sharePercent: 33.334 }];
+  p.foods[0].analysis = { protein: 10.556, fat: 5.004, fibre: 1, ash: 2, moisture: 80.001, kind: 'prepared' };
+  const r = roundToEditorPrecision(parsePlan(p));
+  assert.deepEqual(r.activities.map(a => a.sharePercent), [33.33, 33.33, 33.34]);
+  assert.deepEqual(r.foods[0].analysis, { protein: 10.56, fat: 5, fibre: 1, ash: 2, moisture: 80, kind: 'prepared' });
+  assert.deepEqual(roundToEditorPrecision(r), r, 'idempotent');
+  // Each constituent rounds up, so the rounded total (100.02 %) would be invalid: the plan keeps those exact values.
+  p.foods[0].analysis = { protein: 20.006, fat: 5.006, fibre: 2.006, ash: 2.976, moisture: 70.006, kind: 'prepared' };
+  const kept = roundToEditorPrecision(parsePlan(p));
+  assert.deepEqual(kept.foods[0].analysis, p.foods[0].analysis);
+  assert.equal(kept.cats[0].weightKg, parsePlan(p).cats[0].weightKg);
 });
 test('JSON round-trip keeps all known user input fields', () => assert.deepEqual(parsePlanJSON(planToJSON(seed)), seed));
 test('JSON export writes explicit nulls for empty nullable fields', () => {
@@ -117,6 +145,10 @@ test('CSV escapes commas, quotes, line breaks and formula-like names', () => {
   p.cats[2].profile.birthDate = null;
   const csv = planToCSV(p, opts); assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`)); assert.ok(csv.includes('"A, ""B"""'));
   assert.ok(csv.includes('Balance food rounded (g/day)')); assert.ok(csv.includes('"Estimate status"')); assert.ok(csv.includes('"needs-input","",""'));
+});
+test('CSV starts with a UTF-8 byte-order mark, then the header', () => assert.ok(planToCSV(seed, opts).startsWith('\uFEFF"Cat","Weight (kg)"')));
+test('CSV writes fixed meals with two decimals, not float noise', () => {
+  assert.ok(planToCSV(seed, opts).split('\r\n')[1].startsWith('"Luna","4","maintain","190","170.00","159.13","0"'));
 });
 test('CSV includes the estimate start and range when available', () => {
   const row = planToCSV(seed, opts).split('\r\n')[2];

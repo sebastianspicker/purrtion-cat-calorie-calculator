@@ -1,6 +1,6 @@
-import { energyUnits, energyInUnit, kcalPerGram, analyseFood, parsePlan,
+import { energyModel, energyUnits, energyInUnit, kcalPerGram, analyseFood, parsePlan,
   type Food, type EnergyUnit, type Completeness, type Analysis, type LifeStageClaim, type EnergySource } from '../../../../packages/core/src/index.js';
-import { h, button, field, selectField, formText, newId, markDirty, errorText, decimal, notice, optionalNumber, chip, table } from '../dom.js';
+import { h, full, button, field, selectField, formText, newId, markDirty, errorText, decimal, inputNumber, notice, optionalNumber, chip, table, refill } from '../dom.js';
 import { t, msg, num } from '../i18n.js';
 import { equationChip } from '../estimate.js';
 import type { AppContext } from '../context.js';
@@ -12,6 +12,7 @@ export function foodsPage(ctx: AppContext): HTMLElement {
     const form = foodEditor(ctx, null); form.setAttribute('data-new-food', 'true'); list.prepend(form);
     form.querySelector('input')?.focus();
   }, 'button primary');
+  full(add, ctx.store.plan.foods.length, energyModel.limits.foods, 'food.max');
   return h('div', null, h('header', { class: 'page-heading heading-with-action' },
     h('div', null, h('h1', null, t('food.title')), h('p', null, t('food.lead'))), add),
     notice(t('food.notice')), list);
@@ -27,10 +28,11 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
   unitControl.querySelector('select')!.addEventListener('change', event => {
     const select = event.currentTarget as HTMLSelectElement; const input = energyControl.querySelector('input')!;
     if (input.value.trim()) {
-      try { input.value = String(Math.round(energyInUnit({ energyPerUnit: decimal(input.value, t('food.energy'), 4), energyUnit: oldUnit }, select.value as EnergyUnit) * 1e4) / 1e4); }
+      try { input.value = inputNumber(Math.round(energyInUnit({ energyPerUnit: decimal(input.value, t('food.energy'), 4), energyUnit: oldUnit }, select.value as EnergyUnit) * 1e4) / 1e4); }
       catch { select.value = oldUnit; error.textContent = t('food.unitError'); return; }
     }
     oldUnit = select.value as EnergyUnit;
+    if (error.textContent === t('food.unitError')) error.textContent = '';
   });
   const a = food?.analysis ?? null;
   const analysisFields = h('div', { class: 'fields-grid analysis-fields' }, ...constituents.map(key =>
@@ -48,7 +50,7 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
       selectField(t('food.completeness'), `${prefix}complete`, food?.completeness ?? 'unknown', [['unknown', t('food.complete.unknown')], ['complete', t('food.complete.complete')], ['complementary', t('food.complete.complementary')]]),
       selectField(t('food.claim'), `${prefix}claim`, food?.lifeStageClaim ?? 'unknown', [['unknown', t('food.claim.unknown')], ['adult', t('food.claim.adult')], ['growth', t('food.claim.growth')], ['all', t('food.claim.all')]], t('food.claim.help'))),
     h('fieldset', { class: 'analysis' }, h('legend', null, t('analysis.title')), h('p', { class: 'caption' }, t('analysis.help')), analysisFields, derived),
-    field(t('food.note'), `${prefix}note`, food?.note ?? '', { required: false, maxLength: 1000 }), effective,
+    field(t('food.note'), `${prefix}note`, food?.note ?? '', { required: false, maxLength: 1000, multiline: true }), effective,
     error, h('div', { class: 'form-actions' }, h('button', { type: 'submit', class: 'button primary' }, food ? t('food.save') : t('food.create')),
       button(food ? t('food.delete') : t('ui.cancel'), () => {
         if (!food) { form.remove(); return; }
@@ -60,20 +62,23 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
     const otherEdits = [...document.querySelectorAll<HTMLFormElement>('form[data-dirty="true"]')].some(f => f !== form);
     return !otherEdits || confirm(t('food.otherEdits'));
   }
-  function readAnalysis(): Analysis | null {
+  function readAnalysis(type: Food['type']): Analysis | null {
     const values = Object.fromEntries(constituents.map(key => [key, optionalNumber(form, `${prefix}${key}`, t(`analysis.${key}`), 2)])) as Record<typeof constituents[number], number | null>;
     const required = (['protein', 'fat', 'fibre', 'ash'] as const);
     if (constituents.every(key => values[key] === null)) return null;
     const missing = required.filter(key => values[key] === null);
     if (missing.length) throw new Error(t('analysis.incomplete', { fields: missing.map(key => t(`analysis.${key}`)).join(', ') }));
+    if (values.moisture === null && type !== 'dry') throw new Error(t('analysis.moistureWet'));
     return { protein: values.protein!, fat: values.fat!, fibre: values.fibre!, ash: values.ash!, moisture: values.moisture, kind: formText(form, `${prefix}kind`) as Analysis['kind'] };
   }
   function read(): Food {
-    const energy = formText(form, `${prefix}energy`);
-    return { id, name: formText(form, `${prefix}name`), type: formText(form, `${prefix}type`) as Food['type'],
+    const energy = formText(form, `${prefix}energy`); const type = formText(form, `${prefix}type`) as Food['type'];
+    const source = formText(form, `${prefix}source`) as EnergySource, analysis = readAnalysis(type);
+    if (source === 'analysis' && !analysis) throw new Error(t('analysis.required'));
+    return { id, name: formText(form, `${prefix}name`), type,
       energyPerUnit: energy === '' ? null : decimal(energy, t('food.energy'), 4), energyUnit: formText(form, `${prefix}unit`) as EnergyUnit,
-      energySource: formText(form, `${prefix}source`) as EnergySource, completeness: formText(form, `${prefix}complete`) as Completeness,
-      lifeStageClaim: formText(form, `${prefix}claim`) as LifeStageClaim, analysis: readAnalysis(), note: formText(form, `${prefix}note`) };
+      energySource: source, completeness: formText(form, `${prefix}complete`) as Completeness,
+      lifeStageClaim: formText(form, `${prefix}claim`) as LifeStageClaim, analysis, note: formText(form, `${prefix}note`).replace(/\r\n?/g, '\n') };
   }
   function candidatePlan(next: Food) {
     return { ...ctx.store.plan, foods: ctx.store.plan.foods.some(f => f.id === id) ? ctx.store.plan.foods.map(f => f.id === id ? next : f) : [...ctx.store.plan.foods, next] };
@@ -85,15 +90,15 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
       next = parsePlan(candidatePlan(raw)).foods.find(f => f.id === id)!;
     } catch (err) {
       effective.textContent = '';
-      derived.replaceChildren(h('p', { class: 'caption' }, t('analysis.invalid', { detail: errorText(err) }))); return;
+      refill(derived, h('p', { class: 'caption' }, t('analysis.invalid', { detail: errorText(err) }))); return;
     }
     const k = kcalPerGram(next);
     effective.textContent = t('food.effective', { perGram: num(k, 4), per100: num(k * 100, 1) });
     const r = analyseFood(next);
-    if (!r) { derived.replaceChildren(h('p', { class: 'caption' }, t('analysis.none'))); return; }
+    if (!r) { refill(derived, h('p', { class: 'caption' }, t('analysis.none'))); return; }
     const pct = (v: number) => `${num(v, 1)} %`;
     const shares = r.energySharePercent;
-    derived.replaceChildren(
+    refill(derived,
       h('div', { class: 'derived-head' }, h('div', { class: 'estimate-figure' }, h('span', { class: 'figure-label' }, t('analysis.me')),
         h('span', { class: 'figure-number', 'data-testid': `food-me-${id}` }, num(r.meKcalPer100g, 1), h('span', { class: 'unit' }, ' kcal/100 g'))),
         equationChip(r.method)),
@@ -117,7 +122,8 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
   form.addEventListener('submit', event => { event.preventDefault(); try {
     const next = read();
     if (!canReplacePage()) return;
-    ctx.store.commit(candidatePlan(next)); form.dataset.dirty = 'false'; ctx.render();
+    if (ctx.store.commit(candidatePlan(next))) ctx.notify(t('food.saved', { name: next.name }), 'success');
+    form.dataset.dirty = 'false'; ctx.render();
   } catch (err) { error.textContent = errorText(err); } });
   updateDerived();
   return form;

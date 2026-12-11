@@ -93,7 +93,9 @@ def main() -> None:
             errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
-            page.on("dialog", lambda dialog: dialog.accept())
+            # Confirmations are accepted unless a step sets this to False to test the cancel path.
+            accept_dialogs = {"value": True}
+            page.on("dialog", lambda dialog: dialog.accept() if accept_dialogs["value"] else dialog.dismiss())
 
             def shoot(name: str) -> None:
                 if args.screenshots:
@@ -125,13 +127,6 @@ def main() -> None:
                         setItem: (key, value) => values.set(key, String(value)),
                         removeItem: key => values.delete(key), clear: () => values.clear()
                     }});
-                    // about:blank is not a secure origin in every test browser.
-                    // Production requires localhost or HTTPS and uses the real API.
-                    if (!crypto.randomUUID) crypto.randomUUID = () =>
-                        'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, char => {
-                            const value = crypto.getRandomValues(new Uint8Array(1))[0] & 15;
-                            return (char === 'x' ? value : ((value & 3) | 8)).toString(16);
-                        });
                 }""")
                 html = (BUILD / "index.html").read_text().replace("<head>", '<head><base href="http://purrtion.test/">')
                 html = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', "", html)
@@ -214,8 +209,13 @@ def main() -> None:
             expect(page.locator("#weight-log .form-error")).to_contain_text("future")
             page.locator('[name="log-date"]').fill("2026-01-15")
             page.locator('[name="log-bcs"]').select_option("7")
+            # Saving with a typed but not added weigh-in is refused instead of silently dropping it.
+            page.get_by_role("button", name="Save cat plan", exact=True).click()
+            expect(page.get_by_role("alert").filter(has_text="not added yet")).to_be_visible()
             page.get_by_role("button", name="Add weigh-in", exact=True).click()
             expect(page.locator("#weight-log table")).to_contain_text("5.8 kg")
+            # Each row's Remove button says which weigh-in it removes.
+            expect(page.locator("#weight-log").get_by_role("button", name=re.compile(r"^Remove .*2026$"))).to_have_count(1)
             expect(page.locator('[name="cat-weight"]')).to_have_value("5.8")
             expect(page.get_by_test_id("next-weigh-in")).to_be_visible()
             start = int(re.sub(r"\D", "", page.get_by_test_id("estimate-start").inner_text()))
@@ -230,12 +230,28 @@ def main() -> None:
             assert cat0["targetKcal"] == start and cat0["targetSource"] == "provisional", cat0
             assert cat0["weightKg"] == 5.8 and cat0["profile"]["bcs"] == 7 and len(cat0["weightLog"]) == 1, cat0
 
+            # An invalid value in a field that is then hidden must not block Save (the browser would refuse without a message).
+            page.locator('label.choice:has([name="age-mode"][value="approx"])').click()
+            page.locator('[name="cat-age-years"]').fill("2,555")
+            page.locator('label.choice:has([name="age-mode"][value="birth"])').click()
+            page.locator('[name="cat-name"]').fill("Hidden invalid age")
+            page.get_by_role("button", name="Save cat plan", exact=True).click()
+            plan = saved()
+            assert plan["cats"][0]["name"] == "Hidden invalid age" and plan["cats"][0]["profile"]["birthDate"] == cat0["profile"]["birthDate"], plan["cats"][0]
+
+            # A future date of birth is refused, as in the wizard; the saved plan keeps the old date.
+            page.locator('[name="cat-birth"]').fill("2999-01-01")
+            page.get_by_role("button", name="Save cat plan", exact=True).click()
+            assert saved()["cats"][0]["profile"]["birthDate"] == cat0["profile"]["birthDate"]
+            page.locator('[name="cat-birth"]').fill(cat0["profile"]["birthDate"] or "")
+
             # An invalid import must retain both saved data and unsaved fields.
             page.locator('[name="cat-name"]').fill("Unsaved name")
             with page.expect_file_chooser() as chooser:
                 page.get_by_role("button", name="Import", exact=True).click()
             chooser.value.set_files({"name": "invalid.json", "mimeType": "application/json", "buffer": b'{"schemaVersion":99}'})
             expect(page.locator("#import-error")).to_contain_text("schemaVersion")
+            expect(page.locator("#import-error")).to_contain_text("The file was not imported")
             expect(page.locator('[name="cat-name"]')).to_have_value("Unsaved name")
             assert saved() == plan
 
@@ -276,6 +292,15 @@ def main() -> None:
             dry = page.locator("form.food-editor").filter(has=page.locator('[name="dry-energy"]'))
             dry.get_by_role("button", name="Delete food", exact=True).click()
             expect(dry).to_contain_text("This food is used")
+            # Wet food needs a moisture value; the message is translated, not the validator's field path.
+            wet = page.locator("form.food-editor").filter(has=page.locator('[name="wet-a-energy"]'))
+            wet.locator('[name="wet-a-source"]').select_option("analysis")
+            expect(wet).to_contain_text("Enter the analytical constituents, or choose another energy source.")
+            wet.locator('[name="wet-a-source"]').select_option("estimate")
+            for field, value in [("protein", "10"), ("fat", "5"), ("fibre", "1"), ("ash", "2")]:
+                wet.locator(f'[name="wet-a-{field}"]').fill(value)
+            expect(wet).to_contain_text("Enter the moisture for wet food.")
+            expect(wet).not_to_contain_text("foods[")
             page.get_by_role("button", name="Daily plan", exact=True).click()
             expect(page.get_by_test_id("total-dry")).to_have_text("89 g")
 
@@ -287,6 +312,13 @@ def main() -> None:
             page.locator('[name="hunt-share"]').fill("30")
             page.get_by_role("button", name="Save activity split", exact=True).click()
             expect(page.get_by_test_id("total-dry")).to_have_text("89 g")
+            page.get_by_text("Adjust activity split", exact=True).click()
+            for activity in ["hunt", "puzzle", "play"]:
+                page.locator(f"#{activity}-label-remove").click()
+            page.get_by_role("button", name="Save activity split", exact=True).click()
+            expect(page.locator(".activity-editor .form-error")).to_have_text("Keep at least one activity.")
+            page.get_by_role("button", name="Daily plan", exact=True).click()  # discards the emptied editor
+            expect(page.get_by_test_id("total-dry")).to_have_text("89 g")
 
             # Quick add and remove a cat; no fabricated default target.
             page.get_by_role("button", name="Quick add", exact=True).click()
@@ -296,7 +328,19 @@ def main() -> None:
             page.get_by_role("button", name="Create cat", exact=True).click()
             expect(page.get_by_role("heading", name="New cat", exact=True)).to_be_visible()
             expect(page.get_by_test_id("cat-preview-dry")).to_have_text("65 g")
+            # Cancelling a confirmation changes nothing: the cat stays, and a confirmed-looking import is not applied.
+            accept_dialogs["value"] = False
+            with page.expect_event("dialog"):
+                page.get_by_role("button", name="Remove cat", exact=True).click()
+            expect(page.get_by_role("heading", name="New cat", exact=True)).to_be_visible()
+            assert any(c["name"] == "New cat" for c in saved()["cats"]), saved()["cats"]
+            not_imported = saved(); not_imported["name"] = "Cancelled import"
+            with page.expect_event("dialog"):
+                import_plan(json.dumps(not_imported).encode())
+            assert saved()["name"] != "Cancelled import"
+            accept_dialogs["value"] = True
             page.get_by_role("button", name="Remove cat", exact=True).click()
+            expect(page.locator("#app-notices")).to_contain_text("Removed New cat.")
             expect(page.get_by_test_id("total-dry")).to_have_text("89 g")
 
             # Guided setup, end to end.
@@ -381,6 +425,11 @@ def main() -> None:
             wizard.get_by_role("button", name="Create cat", exact=True).click()
             expect(page.get_by_role("heading", name="Referral cat", exact=True)).to_be_visible()
             expect(page.locator(".result-panel .referral-panel")).to_be_visible()
+            expect(page.locator(".result-panel").get_by_role("alert", name="Please talk to your veterinarian")).to_be_visible()
+            # Typing elsewhere keeps the same alert node, so screen readers do not announce it again.
+            alert = page.locator(".result-panel .referral-panel").element_handle()
+            page.locator('[name="cat-name"]').press_sequentially("x")
+            assert page.evaluate("node => node.isConnected", alert)
             # A referral shows grams only in the portions panel.
             expect(page.locator(".result-panel .portions")).not_to_contain_text("kcal")
             assert saved()["cats"][-1]["targetSource"] == "veterinarian"
@@ -390,10 +439,13 @@ def main() -> None:
             # Language switch.
             page.get_by_role("button", name="Deutsch", exact=True).click()
             expect(page.locator("html")).to_have_attribute("lang", "de")
+            expect(page.locator(".skip-link")).to_have_text("Zum Inhalt springen")
             expect(page.get_by_role("button", name="Tagesplan", exact=True)).to_be_visible()
             expect(page.get_by_role("heading", level=1)).to_have_text("Der Futterplan für heute")
             page.get_by_role("button", name="Cat 1", exact=True).click()
             expect(page.locator(".estimate-view")).to_contain_text("Weitere Angaben nötig")
+            # Numbers in German fields use the decimal comma from the start, as after an edit.
+            expect(page.locator('[name="cat-weight"]')).not_to_have_value(re.compile(r"\."))
             shoot("desktop-light-cat-de")
             page.get_by_role("button", name="Futterliste", exact=True).click()
             expect(page.locator("form.food-editor").first).to_contain_text("Rohprotein")
@@ -444,10 +496,27 @@ def main() -> None:
             page.get_by_role("button", name="+ Add a cat", exact=True).click()
             shoot("desktop-dark-wizard")
             page.keyboard.press("Escape")
+
+            # Cross-tab sync (real storage only): a clean page shows another tab's save; a page with unsaved edits warns instead.
+            if not args.isolated:
+                other = page.context.new_page()
+                other.goto(base, wait_until="networkidle")
+                def save_in_other_tab(name: str) -> None:
+                    plan = saved(); plan["name"] = name
+                    other.evaluate("([key, value]) => localStorage.setItem(key, value)", [STORAGE_KEY, json.dumps(plan)])
+                save_in_other_tab("Changed in another tab")
+                expect(page.locator(".plan-title")).to_have_text("Changed in another tab")
+                expect(page.locator("#app-notices")).to_contain_text("updated in another tab")
+                page.locator(".nav-cat").first.click()
+                page.locator('[name="cat-name"]').fill("Unsaved here")
+                save_in_other_tab("Changed again")
+                expect(page.locator("#app-notices")).to_contain_text("If you save these edits, they overwrite that change.")
+                expect(page.locator('[name="cat-name"]')).to_have_value("Unsaved here")
+                other.close()
             assert not errors, errors
             browser.close()
             print("PASS: calculation, estimator, weight log, use-estimate, editing, imports, food analysis, units, activities, "
-                  "quick add, guided setup (ok and referral), German, mobile, dark mode.")
+                  "quick add, guided setup (ok and referral), German, mobile, dark mode, cross-tab sync.")
             print("Mode:", "isolated built assets + Storage test double" if args.isolated else "real HTTP origin + real browser storage/reload")
     finally:
         if server:

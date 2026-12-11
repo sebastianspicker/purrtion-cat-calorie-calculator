@@ -4,8 +4,10 @@ enum L10nStrings {
     static let en: [String: String] = [
         // Common
         "common.cancel": "Cancel",
-        "unsaved.title": "Save changes to this cat?",
-        "unsaved.message": "This cat has edits that are not saved yet.",
+        "unsaved.title": "Save your edits?",
+        "unsaved.message": "An open editor has edits that are not saved yet.",
+        "unsaved.planTitle": "Your changes are not saved to disk",
+        "unsaved.quitWithoutSaving": "Quit Without Saving",
         "unsaved.save": "Save",
         "unsaved.discard": "Discard edits",
         "trend.switchGoal": "Switch goal to maintain",
@@ -18,6 +20,7 @@ enum L10nStrings {
         "unit.kcalPerDay": "kcal/day",
         "range.kcal": "{low}–{high} kcal/day",
         "entry.invalidNumber": "Enter a number without thousands separators.",
+        "entry.invalidDecimals": "Enter a plain number without thousands separators (decimal places allowed: {max}).",
         "entry.notSet": "Not set",
         "alert.title": "Could not complete that action",
 
@@ -42,7 +45,7 @@ enum L10nStrings {
         "addCat.quick": "Quick add…",
         "import.title": "Replace the current plan?",
         "import.replace": "Replace plan",
-        "import.message": "The imported plan replaces the current data. A local backup of the previously saved file is kept.",
+        "import.message": "The imported plan replaces the current data and any unsaved edits. A local backup of the previously saved file is kept.",
         "storage.recovery": "Saved data could not be read and has not been overwritten. You are viewing the sample plan in recovery mode. Export it, or explicitly reset or import to replace the saved file.",
         "storage.saveFailed": "Changes are in memory but could not be saved. Export JSON before quitting. {detail}",
         "storage.v1BackupFailed": "Your version 1 plan could not be backed up, so it was not overwritten. Changes are in memory only. {detail}",
@@ -60,6 +63,7 @@ enum L10nStrings {
         "menu.reportProblem": "Report a Problem…",
 
         // Household
+        "household.referNames": "No amount is calculated for {names}. Their pages explain why.",
         "household.intro": "Fixed meals first. The rest of each cat’s budget is their measured balance food.",
         "household.invalidTitle": "Invalid plan",
         "household.invalidText": "Review the food and portion data you entered.",
@@ -135,6 +139,16 @@ enum L10nStrings {
         "activities.new": "New activity",
         "activities.total": "Total: {percent}",
         "activities.save": "Save split",
+        // Validation details (PlanError codes)
+        "plan.number": "enter a number from {min} to {max}.",
+        "plan.whole": "enter a whole number from {min} to {max}.",
+        "plan.length": "use {min} to {max} characters.",
+        "plan.characters": "remove line breaks and invisible formatting characters.",
+        "plan.constituents": "the constituents add up to more than 100 %.",
+        "plan.moisture": "the moisture must be below 100 %.",
+        "plan.shares": "the shares must add up to 100 %.",
+        "plan.density": "the energy must be between 0.01 and 10 kcal per gram; check the unit.",
+        "plan.energyRequired": "enter the energy value, or take the energy from the analysis.",
 
         // Cat editor
         "editor.view": "View",
@@ -202,6 +216,8 @@ enum L10nStrings {
         "age.unknown": "Not known",
         "age.notSure": "I’m not sure",
         "age.pickDate": "Pick the date of birth.",
+        "age.approxMissing": "Enter the approximate age, or choose “Not known”.",
+        "wizard.age.approxMissing": "Enter the approximate age, or choose “I’m not sure”.",
         "idealSource.veterinarian": "From my veterinarian",
         "idealSource.estimate": "My estimate",
         "health.chronic": "Long-term conditions",
@@ -336,6 +352,8 @@ enum L10nStrings {
         "confirm.vetFirst": "The current target was set with your veterinarian. Please discuss any change with your veterinarian first.",
         "confirm.vetDiscussed": "I discussed it with my veterinarian: use {kcal} kcal/day",
         "confirm.removeCat.title": "Remove {name} and their plan?",
+        "confirm.discard.title": "Discard unsaved edits for this cat?",
+        "cat.keepOne": "Keep at least one cat in the plan.",
 
         // Weight log
         "weights.add": "Add a weigh-in",
@@ -343,6 +361,8 @@ enum L10nStrings {
         "weights.weightKg": "Weight (kg)",
         "weights.bcs": "BCS",
         "weights.addButton": "Add weigh-in",
+        "weights.pending": "The weigh-in weight is not added yet: press “Add weigh-in” or clear the field, then save.",
+        "weights.max": "The weight log holds at most {max} entries.",
         "weights.addHint": "The newest weigh-in also updates the current weight and, if given, the body condition score.",
         "weights.chartTitle": "Weight over time",
         "weights.ideal": "Ideal weight",
@@ -356,6 +376,7 @@ enum L10nStrings {
         "trend.ratePerWeek": "{rate} per week",
         "trend.change28": "Change over 4 weeks",
         "trend.notEnough": "Not enough weigh-ins yet",
+        "trend.stale": "Based on weigh-ins up to {date}. Weigh your cat again for a current trend.",
         "trend.nextWeighIn": "Next weigh-in",
         "trend.suggested": "Suggested target: {kcal} kcal/day",
         "trend.apply": "Apply suggestion",
@@ -365,6 +386,8 @@ enum L10nStrings {
 
         // Wizard
         "wizard.title": "Add a cat",
+        "wizard.cancelConfirm": "Stop the guided setup? Your answers are not saved.",
+        "wizard.stop": "Stop setup",
         "wizard.stepOf": "Step {n} of {total}",
         "wizard.back": "Back",
         "wizard.next": "Next",
@@ -386,7 +409,8 @@ enum L10nStrings {
         "wizard.say.foods": "Which food makes up the rest of the day? Add fixed meals if your cat gets them.",
         "wizard.say.summary": "Here is my calculation for {name}. You decide what the target is.",
         "wizard.weightTip": "Tip: weigh yourself, then weigh yourself holding your cat, and subtract the two.",
-        "wizard.weightRange": "{kg} is outside 0.1–40 kg.",
+        "wizard.weightRange": "{kg} is outside {min}–{max} kg.",
+        "wizard.gramsRange": "Enter between 0 and {max} g.",
         "wizard.expectedAdultHelp": "Ask your veterinarian or breeder; it improves the kitten estimate.",
         "wizard.goalOnlyMaintain": "Weight loss is offered from a body condition score of 6 and weight gain at 4. Without a score, maintaining weight is the safe choice.",
         "wizard.mealLabel": "Meal {n}",
@@ -435,8 +459,10 @@ enum L10nStrings {
     static let de: [String: String] = [
         // Common
         "common.cancel": "Abbrechen",
-        "unsaved.title": "Änderungen an dieser Katze speichern?",
-        "unsaved.message": "Diese Katze hat Änderungen, die noch nicht gespeichert sind.",
+        "unsaved.title": "Änderungen speichern?",
+        "unsaved.message": "Ein geöffneter Editor hat Änderungen, die noch nicht gespeichert sind.",
+        "unsaved.planTitle": "Ihre Änderungen sind nicht auf dem Datenträger gespeichert",
+        "unsaved.quitWithoutSaving": "Ohne Speichern beenden",
         "unsaved.save": "Speichern",
         "unsaved.discard": "Änderungen verwerfen",
         "trend.switchGoal": "Ziel auf „Gewicht halten“ ändern",
@@ -449,6 +475,7 @@ enum L10nStrings {
         "unit.kcalPerDay": "kcal/Tag",
         "range.kcal": "{low}–{high} kcal/Tag",
         "entry.invalidNumber": "Geben Sie eine Zahl ohne Tausendertrennzeichen ein.",
+        "entry.invalidDecimals": "Geben Sie eine einfache Zahl ohne Tausendertrennzeichen ein (erlaubte Nachkommastellen: {max}).",
         "entry.notSet": "Nicht angegeben",
         "alert.title": "Die Aktion konnte nicht ausgeführt werden",
 
@@ -473,7 +500,7 @@ enum L10nStrings {
         "addCat.quick": "Schnell hinzufügen …",
         "import.title": "Aktuellen Plan ersetzen?",
         "import.replace": "Plan ersetzen",
-        "import.message": "Der importierte Plan ersetzt die aktuellen Daten. Eine lokale Sicherung der bisher gespeicherten Datei bleibt erhalten.",
+        "import.message": "Der importierte Plan ersetzt die aktuellen Daten und ungespeicherte Änderungen. Eine lokale Sicherung der bisher gespeicherten Datei bleibt erhalten.",
         "storage.recovery": "Die gespeicherten Daten konnten nicht gelesen werden und wurden nicht überschrieben. Sie sehen den Beispielplan im Wiederherstellungsmodus. Exportieren Sie ihn oder ersetzen Sie die gespeicherte Datei ausdrücklich durch Zurücksetzen oder Importieren.",
         "storage.saveFailed": "Die Änderungen sind im Speicher, konnten aber nicht gesichert werden. Exportieren Sie JSON, bevor Sie die App beenden. {detail}",
         "storage.v1BackupFailed": "Ihr Plan im Format Version 1 konnte nicht gesichert werden und wurde daher nicht überschrieben. Die Änderungen sind nur im Speicher. {detail}",
@@ -491,6 +518,7 @@ enum L10nStrings {
         "menu.reportProblem": "Problem melden …",
 
         // Household
+        "household.referNames": "Für {names} wird keine Menge berechnet. Die jeweilige Seite erklärt, warum.",
         "household.intro": "Zuerst die festen Mahlzeiten. Der Rest des Tagesbudgets jeder Katze ist ihr abgewogenes Ausgleichsfutter.",
         "household.invalidTitle": "Ungültiger Plan",
         "household.invalidText": "Bitte prüfen Sie die eingegebenen Futter- und Portionsdaten.",
@@ -566,6 +594,16 @@ enum L10nStrings {
         "activities.new": "Neue Aktivität",
         "activities.total": "Summe: {percent}",
         "activities.save": "Aufteilung speichern",
+        // Validation details (PlanError codes)
+        "plan.number": "Geben Sie eine Zahl von {min} bis {max} ein.",
+        "plan.whole": "Geben Sie eine ganze Zahl von {min} bis {max} ein.",
+        "plan.length": "Verwenden Sie {min} bis {max} Zeichen.",
+        "plan.characters": "Entfernen Sie Zeilenumbrüche und unsichtbare Formatierungszeichen.",
+        "plan.constituents": "Die Inhaltsstoffe ergeben zusammen mehr als 100 %.",
+        "plan.moisture": "Die Feuchtigkeit muss unter 100 % liegen.",
+        "plan.shares": "Die Anteile müssen zusammen 100 % ergeben.",
+        "plan.density": "Die Energie muss zwischen 0,01 und 10 kcal pro Gramm liegen; prüfen Sie die Einheit.",
+        "plan.energyRequired": "Geben Sie den Energiewert ein oder berechnen Sie die Energie aus der Analyse.",
 
         // Cat editor
         "editor.view": "Ansicht",
@@ -633,6 +671,8 @@ enum L10nStrings {
         "age.unknown": "Unbekannt",
         "age.notSure": "Ich weiß es nicht genau",
         "age.pickDate": "Wählen Sie das Geburtsdatum.",
+        "age.approxMissing": "Geben Sie das ungefähre Alter ein oder wählen Sie „Unbekannt“.",
+        "wizard.age.approxMissing": "Geben Sie das ungefähre Alter ein oder wählen Sie „Ich weiß es nicht genau“.",
         "idealSource.veterinarian": "Von meiner Tierarztpraxis",
         "idealSource.estimate": "Meine Schätzung",
         "health.chronic": "Dauerhafte Erkrankungen",
@@ -767,6 +807,8 @@ enum L10nStrings {
         "confirm.vetFirst": "Der aktuelle Zielwert wurde mit Ihrer Tierarztpraxis festgelegt. Bitte besprechen Sie jede Änderung zuerst mit Ihrer Tierärztin oder Ihrem Tierarzt.",
         "confirm.vetDiscussed": "Mit der Tierarztpraxis besprochen: {kcal} kcal/Tag übernehmen",
         "confirm.removeCat.title": "{name} und den zugehörigen Plan entfernen?",
+        "confirm.discard.title": "Ungespeicherte Änderungen für diese Katze verwerfen?",
+        "cat.keepOne": "Der Plan braucht mindestens eine Katze.",
 
         // Weight log
         "weights.add": "Wiegen eintragen",
@@ -774,6 +816,8 @@ enum L10nStrings {
         "weights.weightKg": "Gewicht (kg)",
         "weights.bcs": "BCS",
         "weights.addButton": "Eintrag hinzufügen",
+        "weights.pending": "Die Wägung ist noch nicht eingetragen: Klicken Sie auf „Eintrag hinzufügen“ oder leeren Sie das Feld, dann speichern Sie.",
+        "weights.max": "Der Gewichtsverlauf fasst höchstens {max} Einträge.",
         "weights.addHint": "Der neueste Eintrag aktualisiert auch das aktuelle Gewicht und, falls angegeben, den Body-Condition-Score.",
         "weights.chartTitle": "Gewicht im Verlauf",
         "weights.ideal": "Idealgewicht",
@@ -787,6 +831,7 @@ enum L10nStrings {
         "trend.ratePerWeek": "{rate} pro Woche",
         "trend.change28": "Veränderung in 4 Wochen",
         "trend.notEnough": "Noch zu wenige Einträge",
+        "trend.stale": "Grundlage sind Wägungen bis {date}. Wiegen Sie Ihre Katze erneut, um einen aktuellen Verlauf zu sehen.",
         "trend.nextWeighIn": "Nächstes Wiegen",
         "trend.suggested": "Vorgeschlagener Zielwert: {kcal} kcal/Tag",
         "trend.apply": "Vorschlag übernehmen",
@@ -796,6 +841,8 @@ enum L10nStrings {
 
         // Wizard
         "wizard.title": "Katze hinzufügen",
+        "wizard.cancelConfirm": "Die geführte Einrichtung beenden? Ihre Antworten werden nicht gespeichert.",
+        "wizard.stop": "Einrichtung beenden",
         "wizard.stepOf": "Schritt {n} von {total}",
         "wizard.back": "Zurück",
         "wizard.next": "Weiter",
@@ -817,7 +864,8 @@ enum L10nStrings {
         "wizard.say.foods": "Welches Futter deckt den Rest des Tages? Fügen Sie feste Mahlzeiten hinzu, wenn Ihre Katze welche bekommt.",
         "wizard.say.summary": "Hier ist meine Berechnung für {name}. Den Zielwert legen Sie fest.",
         "wizard.weightTip": "Tipp: Wiegen Sie sich erst allein und dann mit Ihrer Katze auf dem Arm, und ziehen Sie die beiden Werte voneinander ab.",
-        "wizard.weightRange": "{kg} liegt außerhalb von 0,1–40 kg.",
+        "wizard.weightRange": "{kg} liegt außerhalb von {min}–{max} kg.",
+        "wizard.gramsRange": "Geben Sie 0 bis {max} g ein.",
         "wizard.expectedAdultHelp": "Fragen Sie Ihre Tierarztpraxis oder die Züchterin bzw. den Züchter; das verbessert die Schätzung für Kätzchen.",
         "wizard.goalOnlyMaintain": "Abnehmen wird ab einem Body-Condition-Score von 6 angeboten, Zunehmen bei 4. Ohne Score ist „Gewicht halten“ die sichere Wahl.",
         "wizard.mealLabel": "Mahlzeit {n}",

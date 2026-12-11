@@ -37,7 +37,7 @@ class SourceArchiveTests(unittest.TestCase):
                            check=True, capture_output=True, text=True)
             with zipfile.ZipFile(output) as archive:
                 names = set(archive.namelist())
-            prefix = "cat-calorie-calculator/"
+            prefix = "purrtion/"
             for name in private + ["linked.txt"]:
                 self.assertNotIn(prefix + name, names, name)
             for name in public:

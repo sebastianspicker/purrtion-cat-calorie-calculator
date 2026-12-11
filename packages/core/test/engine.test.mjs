@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculatePlan, estimateEnergy, rer, mer, meKcalPer100g, atwaterKcalPer100g, analyseFood, nfe, weightSeries, trendStops, trendFor,
   checkNutrition, idealWeightOf, ageInDays, effectiveBcs, stageOf, kittenBandMultiplier, weightLossStartKcal, isISODate, daysBetween, todayLocalISO, kcalPerGram, defaultProfile,
-  messageFor, messages, energyModel, catIcons, birthDateFromAge } from '../../../dist/web/packages/core/src/index.js';
+  messages, energyModel, catIcons, birthDateFromAge, staleTrendDate } from '../../../dist/web/packages/core/src/index.js';
 const asOf = '2026-10-09';
 const near = (actual, expected, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} ≠ ${expected}`);
 const round2 = (actual, expected) => assert.equal(Math.round(actual * 100) / 100, expected, `${actual} does not round to ${expected}`);
@@ -178,6 +178,8 @@ test('estimator: floor, clamps, comparison and recently-neutered cadence', () =>
   assert.ok(estimateEnergy(neutered, asOf).notes.includes('recently-neutered'));
   assert.equal(trendFor(neutered, asOf, estimateEnergy(neutered, asOf), weightSeries(neutered, asOf)).nextWeighInDays, 14);
   assert.ok(!estimateEnergy(cat({}, { neuteredDate: day(-183) }), asOf).notes.includes('recently-neutered'));
+  // An imported date on a cat that is not (known to be) neutered is ignored, as the editors clear it.
+  for (const status of ['no', 'unknown']) assert.ok(!estimateEnergy(cat({}, { neutered: status, neuteredDate: day(-20) }), asOf).notes.includes('recently-neutered'));
 });
 test('estimator: W is the ideal weight whenever it is below the current weight (D2)', () => {
   const vet = estimateEnergy(cat({ weightKg: 5 }, { idealWeightKg: 4.5, idealWeightSource: 'veterinarian' }), asOf);
@@ -190,11 +192,16 @@ test('estimator: chronic medical flags give reference-only maintenance at curren
   assert.equal(e.status, 'reference-only'); assert.equal(e.equation, 'adult-fediaf'); near(e.startKcal, mer(75, 5));
   assert.deepEqual(e.notes, ['diabetes-low-carb-info', 'medical-vet-plan']);
 });
+test('trend: of two imported weigh-ins on one date, the one with the larger id is the latest, whatever the list order', () => {
+  for (const log of [[{ id: 'a', date: day(-1), weightKg: 4, bcs: null }, { id: 'b', date: day(-1), weightKg: 4.2, bcs: null }],
+    [{ id: 'b', date: day(-1), weightKg: 4.2, bcs: null }, { id: 'a', date: day(-1), weightKg: 4, bcs: null }]])
+    assert.equal(weightSeries(cat({ weightLog: log }), asOf).latest.id, 'b');
+});
 test('trend: least-squares rate, 28-day window and change', () => {
   const c = cat({ weightLog: [{ id: 'old', date: day(-60), weightKg: 3, bcs: null }, { id: 'a', date: day(-28), weightKg: 4, bcs: null },
     { id: 'b', date: day(-14), weightKg: 3.9, bcs: null }, { id: 'c', date: day(0), weightKg: 3.85, bcs: null }, { id: 'future', date: day(1), weightKg: 9, bcs: null }] });
   const s = weightSeries(c, asOf);
-  assert.equal(s.entries.length, 4); assert.equal(s.window.length, 3); assert.equal(s.spanDays, 28);
+  assert.equal(s.entries.length, 4); assert.equal(s.spanDays, 28); // the window starts at 'a': 'old' would make the change +28 %
   const xs = [0, 14, 28], ys = [4, 3.9, 3.85], mx = 14, my = (4 + 3.9 + 3.85) / 3;
   const slope = xs.reduce((n, x, i) => n + (x - mx) * (ys[i] - my), 0) / xs.reduce((n, x) => n + (x - mx) ** 2, 0);
   near(s.ratePercentPerWeek, slope * 7 / my * 100); near(s.change28dPercent, -3.75);
@@ -297,15 +304,15 @@ test('messages: every locale has the same keys, and every engine code has text',
   assert.deepEqual(Object.keys(messages.de).sort(), Object.keys(messages.en).sort());
   const codes = { warning: ['estimated-energy', 'provisional-target', 'unknown-completeness', 'complementary-balance-food', 'extras-over-10-percent', 'over-budget'], refer: ['neonate', 'end-of-life', 'acute-medical', 'bcs-low', 'mcs-severe', 'rapid-weight-change', 'kitten-not-growing',
     'verified-intake-below-floor', 'kitten-adult-weight-reached'], note: ['kitten-transition', 'kitten-weigh-weekly', 'clamped-high'],
-    idealWeight: ['veterinarian', 'estimate', 'bcs-estimate', 'current'], icon: [...catIcons],
+    idealWeight: ['estimate'], icon: [...catIcons],
     missing: ['age', 'neutered', 'bcs', 'mcs', 'litter-size', 'lactation-week'], equation: Object.keys(energyModel.references).filter(id => id !== 'rer' && id !== 'atwater'),
     food: ['assumed-moisture', 'atwater-disagreement', 'label-energy-mismatch'],
-    nutrition: ['ok', 'incomplete-data', 'not-applicable', 'protein-below-minimum', 'protein-below-5g-per-kg-ibw', 'carb-above-diabetic-threshold',
+    nutrition: ['ok', 'incomplete-data', 'protein-below-minimum', 'protein-below-5g-per-kg-ibw', 'carb-above-diabetic-threshold',
       'growth-claim-missing', 'ckd-protein-vet'],
     action: ['switch-to-maintenance', 'increase', 'decrease', 'hold', 'none', 'refer'], status: ['ok', 'reference-only', 'needs-input', 'refer'] };
   for (const [prefix, list] of Object.entries(codes)) for (const code of list) for (const locale of ['en', 'de'])
-    assert.ok(messageFor(`${prefix}.${code}`, locale)?.length > 0, `${locale} ${prefix}.${code}`);
-  assert.match(messageFor('warning.unknown-completeness', 'de'), /Alleinfuttermittel/);
+    assert.ok(messages[locale][`${prefix}.${code}`]?.length > 0, `${locale} ${prefix}.${code}`);
+  assert.match(messages.de['warning.unknown-completeness'], /Alleinfuttermittel/);
 });
 test('energy model is versioned and every equation has SCIENCE.md references', () => {
   assert.equal(energyModel.version, 2);
@@ -316,6 +323,7 @@ test('energy model is versioned and every equation has SCIENCE.md references', (
 test('an approximate age stored as an estimated birth date keeps ageing (audit B-1)', () => {
   assert.equal(birthDateFromAge(0.33, '2026-11-06'), '2026-07-08'); // 120.53 days round to 121
   assert.equal(birthDateFromAge(2, '2026-11-06'), '2024-11-05');    // 730.5 days round up to 731
+  for (const years of [NaN, -1, Infinity, 30.01]) assert.equal(birthDateFromAge(years, '2026-11-06'), null, String(years)); // outside the validator's 0–30
   assert.equal(birthDateFromAge(1, '2028-02-29'), '2027-02-28');    // 365.25 days round up to 366
   // Whole years must keep their stage and completed years: 1 year is not 365 days (11.99 months, a kitten).
   for (const years of [1, 5, 9, 11]) {
@@ -327,4 +335,43 @@ test('an approximate age stored as an estimated birth date keeps ageing (audit B
   const kitten = cat({ weightKg: 2.5 }, { approxAgeYears: null, birthDate: birthDateFromAge(0.33, '2026-11-06') });
   assert.equal(stageOf(kitten, '2026-11-06'), 'kitten');
   assert.equal(stageOf(kitten, '2027-11-06'), 'adult');
+});
+test('messages: numbers written into the texts match the energy model', () => {
+  // The increase can be larger than 10 % (it never goes below the floor), so the action texts carry no number; the kcal line does.
+  const m = energyModel, t = m.trend, pct = f => Math.round(f * 100);
+  const expected = {
+    'warning.extras-over-10-percent': [pct(m.allocation.extrasMaxFraction)], 'refer.neonate': [m.age.neonateMaxDays / 7],
+    'refer.bcs-low': [m.bcs.referMax], 'refer.verified-intake-below-floor': [pct(m.floor.rerFactor)],
+    'refer.rapid-weight-change': [t.rapidChangePercent, -t.rapidLossRatePercent, -t.lossRapidRatePercent, -t.lossRapidChangePercent, t.windowDays / 7],
+    'refer.kitten-not-growing': [t.kittenLookbackMinDays / 7, t.kittenLookbackMaxDays / 7],
+    'missing.mcs': [m.age.mcsRequiredMinYears], 'note.gain-not-indicated': [m.bcs.gainOnly], 'note.senior-wider-range': [m.age.widerRangeMinYears],
+    'note.recently-neutered': [Math.round(m.age.recentNeuterMaxDays / m.units.daysPerMonth), t.weighInRecentlyNeuteredDays / 7],
+    'note.kitten-transition': [m.kitten.transitionStartMonths, pct(m.kitten.transitionStartRatio)],
+    'food.assumed-moisture': [m.food.assumedDryMoisture], 'food.atwater-disagreement': [pct(m.food.atwaterDisagreementFraction)],
+    'food.label-energy-mismatch': [pct(m.food.labelMismatchFraction)],
+    'nutrition.protein-below-5g-per-kg-ibw': [m.nutrition.lossProteinGPerKgIdeal], 'nutrition.carb-above-diabetic-threshold': [m.nutrition.diabeticCarbPercentMe],
+    'reason.loss-too-fast': [-t.lossTooFastRate], 'reason.slow-recheck-2-weeks': [t.weighInLossDays / 7], 'reason.plateau': [t.plateauMinSpanDays / 7],
+    'reason.at-floor': [pct(m.floor.rerFactor)], 'reason.gaining': [t.maintainChangePercent, t.windowDays / 7],
+    'reason.losing': [t.maintainChangePercent, t.windowDays / 7], 'reason.ideal-condition-reached': [m.bcs.ideal],
+    'reason.gain-too-fast': [t.gainTooFastRate], 'reason.not-gaining': [t.gainStalledMinSpanDays / 7],
+    'equation.adult-fediaf': [m.mer.exponent], 'equation.weight-loss-aaha': [m.loss.startFactor],
+    'equation.adult-gain': [pct(m.gain.lowFactor - 1), pct(m.gain.highFactor - 1)],
+    'equation.gestation-fediaf': [m.gestation.k, m.mer.exponent], 'equation.lactation-fediaf': [m.lactation.k, m.mer.exponent],
+    'comparison.below-floor': [pct(m.floor.rerFactor)], 'comparison.differs-over-30-percent': [pct(m.comparison.differsFraction)],
+  };
+  for (const [key, numbers] of Object.entries(expected)) for (const locale of ['en', 'de']) for (const n of numbers) {
+    const text = String(n), written = locale === 'de' ? text.replace('.', ',') : text;
+    assert.match(messages[locale][key], new RegExp(`(^|[^\\d.,])${written.replace(/[.,]/g, '\\$&')}(?![\\d])`), `${locale} ${key} should say ${written}`);
+  }
+  for (const locale of ['en', 'de']) for (const key of ['action.increase', 'action.decrease']) assert.doesNotMatch(messages[locale][key], /\d/);
+});
+test('trend: an old rapid change keeps its referral, and staleTrendDate names the date it rests on (P-17)', () => {
+  const old = cat({ weightLog: [{ id: 'a', date: '2025-01-01', weightKg: 4, bcs: null }, { id: 'b', date: '2025-01-29', weightKg: 4.4, bcs: null }] });
+  const e = estimateEnergy(old, asOf), tr = trendFor(old, asOf, e, weightSeries(old, asOf));
+  assert.deepEqual(trendStops(old, weightSeries(old, asOf), 'adult'), ['rapid-weight-change'], 'the referral stays');
+  assert.equal(staleTrendDate(old, asOf, tr), '2025-01-29');
+  // Within the cadence (28 days for this cat) the trend is current; no weigh-ins at all: nothing to date.
+  const fresh = cat({ weightLog: [{ id: 'a', date: day(-28), weightKg: 4, bcs: null }] });
+  assert.equal(staleTrendDate(fresh, asOf, trendFor(fresh, asOf, estimateEnergy(fresh, asOf), weightSeries(fresh, asOf))), null);
+  assert.equal(staleTrendDate(cat(), asOf, trendFor(cat(), asOf, estimateEnergy(cat(), asOf), weightSeries(cat(), asOf))), null);
 });

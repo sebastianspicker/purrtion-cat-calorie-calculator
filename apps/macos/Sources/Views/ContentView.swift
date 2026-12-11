@@ -49,14 +49,14 @@ struct ContentView: View {
                 let accessing = url.startAccessingSecurityScopedResource()
                 defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                 pendingImport = try PlanFileStore.readPlan(at: url)
-            } catch { store.errorMessage = error.localizedDescription }
+            } catch { store.errorMessage = l.error(error) }
         }
         .confirmationDialog(l.t("import.title"), isPresented: Binding(
             get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }), titleVisibility: .visible) {
             Button(l.t("import.replace"), role: .destructive) {
                 guard let candidate = pendingImport else { return }
                 do { try store.replace(candidate); selected = "household" }
-                catch { store.errorMessage = error.localizedDescription }
+                catch { store.errorMessage = l.error(error) }
                 pendingImport = nil
             }
             Button(l.t("common.cancel"), role: .cancel) { pendingImport = nil }
@@ -64,7 +64,7 @@ struct ContentView: View {
         .fileExporter(isPresented: $store.showExport, document: PlanTextDocument(text: store.exportText),
                       contentType: store.exportKind == .json ? .json : .commaSeparatedText,
                       defaultFilename: store.exportKind == .json ? "purrtion-plan.json" : "purrtion-portions.csv") { result in
-            if case .failure(let error) = result { store.errorMessage = error.localizedDescription }
+            if case .failure(let error) = result { store.errorMessage = l.error(error) }
         }
         .alert(l.t("alert.title"), isPresented: Binding(
             get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
@@ -139,7 +139,7 @@ struct ContentView: View {
                 showWizard = true
             }
             .menuStyle(.borderlessButton)
-            .disabled(store.plan.cats.count >= 50)
+            .disabled(store.plan.cats.count >= EnergyModel.Limits.cats)
             .padding().frame(maxWidth: .infinity, alignment: .leading)
         }
     }

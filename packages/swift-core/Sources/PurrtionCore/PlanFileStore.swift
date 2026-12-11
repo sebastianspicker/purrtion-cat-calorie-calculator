@@ -18,6 +18,8 @@ public final class PlanFileStore {
     public private(set) var plan: Plan
     public private(set) var recoveryMode = false
     public private(set) var storageIssue: StorageIssue?
+    /// A plan was saved in recovery mode: it is in memory only, so quitting would lose it.
+    public private(set) var editedInRecovery = false
     /// The app's own storage directory (named `Purrtion`). Backups are pruned only inside it.
     public let directory: URL
     public let storageURL: URL
@@ -39,7 +41,10 @@ public final class PlanFileStore {
     public static func readPlan(at url: URL) throws -> Plan {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size <= PlanCodec.maximumImportBytes else { throw PlanError("Maximum import size is 10 MiB") }
-        return try PlanCodec.decode(Data(contentsOf: url))
+        // Older or hand-edited files may hold more decimals than the fields accept; the result is validated again.
+        let plan = try PlanCodec.decode(Data(contentsOf: url)).roundedToEditorPrecision()
+        try PlanValidator.validate(plan)
+        return plan
     }
     /// The `schemaVersion` of a JSON file, read independently of full decoding (also works for damaged plans).
     private static func schemaVersion(at url: URL) -> Int? {
@@ -53,7 +58,7 @@ public final class PlanFileStore {
     public func save(_ candidate: Plan) throws {
         try PlanValidator.validate(candidate)
         plan = candidate
-        guard !recoveryMode else { return } // Never overwrite damaged data implicitly.
+        guard !recoveryMode else { editedInRecovery = true; return } // Never overwrite damaged data implicitly.
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             if needsV1Backup {
@@ -68,15 +73,24 @@ public final class PlanFileStore {
         }
     }
     /// An explicit replacement (import, reset): backs up the current file, including unreadable data, then leaves recovery mode and saves.
+    /// Unreadable data goes to `plan-recovery-*.json`, which is never pruned: it may be the only copy of the user's plan.
+    /// A plan that never reached the disk (failed write, edits in recovery mode) is backed up from memory as well.
     public func replace(_ candidate: Plan) throws {
         try PlanValidator.validate(candidate)
+        let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
+        var made: [URL] = []
         if FileManager.default.fileExists(atPath: storageURL.path) {
-            let stamp = Int(Date().timeIntervalSince1970)
-            let backup = directory.appendingPathComponent("plan-backup-\(stamp)-\(UUID().uuidString.prefix(8)).json")
+            let backup = directory.appendingPathComponent("plan-\(recoveryMode ? "recovery" : "backup")-\(stamp).json")
             try FileManager.default.copyItem(at: storageURL, to: backup)
-            pruneBackups()
+            if !recoveryMode { made.append(backup) }
         }
-        recoveryMode = false
+        if editedInRecovery || (storageIssue != nil && storageIssue != .recovery) {
+            let backup = directory.appendingPathComponent("plan-backup-\(stamp)-unsaved.json")
+            try PlanCodec.encode(plan).write(to: backup, options: .atomic)
+            made.append(backup)
+        }
+        if !made.isEmpty { pruneBackups(keeping: made) }
+        recoveryMode = false; editedInRecovery = false
         if storageIssue == .recovery { storageIssue = nil }
         try save(candidate)
     }
@@ -92,7 +106,8 @@ public final class PlanFileStore {
     }
 
     /// Keeps the `maximumBackups` newest backups. Deletes individual files only; never directories, never recursively.
-    private func pruneBackups() {
+    /// `keep` (the backups just made) always stays: a copy carries the copied file's date, which can be older than every other backup.
+    private func pruneBackups(keeping keep: [URL]) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys,
                                                                       options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]) else { return }
@@ -100,11 +115,11 @@ public final class PlanFileStore {
         for url in urls {
             guard let values = try? url.resourceValues(forKeys: Set(keys)),
                   BackupFiles.isPrunable(url, isRegularFile: values.isRegularFile ?? false, isSymbolicLink: values.isSymbolicLink ?? true,
-                                         directory: directory) else { continue }
+                                         directory: directory), !keep.contains(where: { $0.lastPathComponent == url.lastPathComponent }) else { continue }
             backups.append((url, values.contentModificationDate ?? .distantPast))
         }
         backups.sort { $0.date != $1.date ? $0.date > $1.date : $0.url.lastPathComponent > $1.url.lastPathComponent }
-        for old in backups.dropFirst(Self.maximumBackups) {
+        for old in backups.dropFirst(max(0, Self.maximumBackups - keep.count)) {
             try? FileManager.default.removeItem(at: old.url)
         }
     }

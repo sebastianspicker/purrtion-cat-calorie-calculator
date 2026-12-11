@@ -2,9 +2,9 @@ import SwiftUI
 import AppKit
 
 extension NSColor {
-    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+    convenience init(hex: UInt32) {
         self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                  blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
 
@@ -81,9 +81,9 @@ extension View {
     func stickerCard(fill: Color = Theme.panel, padding: CGFloat = 16) -> some View {
         modifier(StickerCard(fill: fill, padding: padding))
     }
-    func plainPanel(tint: Color = Theme.alert) -> some View { modifier(PlainPanel(tint: tint)) }
+    func plainPanel(tint: Color) -> some View { modifier(PlainPanel(tint: tint)) }
     /// Rounded headings with tabular digits.
-    func roundedHeading(_ font: Font = .title3) -> some View {
+    func roundedHeading(_ font: Font) -> some View {
         self.font(font.weight(.bold)).fontDesign(.rounded).monospacedDigit()
     }
     /// Large rounded numbers with tabular digits.
@@ -92,7 +92,7 @@ extension View {
     }
 }
 
-enum ChipTone { case neutral, sakura, matcha, sky, yolk, alert }
+enum ChipTone { case neutral, matcha, sky, yolk, alert }
 
 /// A small rounded label (status, stage, equation).
 struct Chip: View {
@@ -101,7 +101,6 @@ struct Chip: View {
     private var colors: (fill: Color, ink: Color) {
         switch tone {
         case .neutral: (Theme.muted.opacity(0.15), Theme.ink)
-        case .sakura: (Theme.sakura.opacity(0.22), Theme.sakuraInk)
         case .matcha: (Theme.matcha.opacity(0.25), Theme.matchaInk)
         case .sky: (Theme.sky.opacity(0.25), Theme.skyInk)
         case .yolk: (Theme.yolk.opacity(0.30), Theme.yolkInk)

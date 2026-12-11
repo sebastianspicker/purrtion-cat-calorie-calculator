@@ -1,10 +1,11 @@
 import type { Analysis, EnergyUnit, Food, FoodAnalysisResult, FoodWarningCode } from './models.js';
 import { model } from './generated/model.js';
 const f = model.food;
-/** v1 label conversion: per-100 g ÷ 100, per-kg ÷ 1000, kJ additionally ÷ 4.184. */
-export function labelKcalPerGram(energyPerUnit: number, unit: EnergyUnit): number {
-  return energyPerUnit / (unit.endsWith('/kg') ? 1000 : 100) / (unit.startsWith('kJ') ? model.units.kjPerKcal : 1);
+/** The value of 1 kcal/g in `unit`: per-100 g × 100, per-kg × 1000, kJ additionally × 4.184. */
+export function unitScale(unit: EnergyUnit): number {
+  return (unit.endsWith('/kg') ? 1000 : 100) * (unit.startsWith('kJ') ? model.units.kjPerKcal : 1);
 }
+export function labelKcalPerGram(energyPerUnit: number, unit: EnergyUnit): number { return energyPerUnit / unitScale(unit); }
 export function moistureUsed(analysis: Analysis): number { return analysis.moisture ?? f.assumedDryMoisture; }
 export function nfe(analysis: Analysis): number {
   return Math.max(0, 100 - moistureUsed(analysis) - analysis.protein - analysis.fat - analysis.fibre - analysis.ash);

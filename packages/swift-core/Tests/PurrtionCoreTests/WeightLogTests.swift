@@ -51,4 +51,21 @@ final class WeightLogTests: XCTestCase {
         c.removeWeighIn(id: "a")
         XCTAssertEqual(c.weightKg, 4.2); XCTAssertTrue(c.weightLog.isEmpty)
     }
+    func testAFutureDatedImportDoesNotBlockTheCurrentWeight() throws {
+        var c = try cat()
+        c.addWeighIn(id: "future", date: "2027-01-01", weightKg: 9, bcs: 8)
+        c.addWeighIn(id: "today", date: "2026-10-09", weightKg: 4.2, bcs: 6, asOf: "2026-10-09")
+        XCTAssertEqual(c.weightKg, 4.2); XCTAssertEqual(c.profile.bcs, 6)
+        c.addWeighIn(id: "older", date: "2026-09-01", weightKg: 4.1, bcs: nil, asOf: "2026-10-09")
+        c.removeWeighIn(id: "today", asOf: "2026-10-09")
+        XCTAssertEqual(c.weightKg, 4.1, "the newest entry up to asOf becomes the current weight")
+    }
+    func testRemovingAFutureDatedEntryKeepsTheCurrentWeight() throws {
+        var c = try cat()
+        c.addWeighIn(id: "a", date: "2026-09-01", weightKg: 3.9, bcs: 4)
+        c.addWeighIn(id: "future", date: "2027-01-01", weightKg: 9, bcs: 8)
+        c.weightKg = 4.5; c.profile.bcs = 5
+        c.removeWeighIn(id: "future", asOf: "2026-10-09")
+        XCTAssertEqual(c.weightKg, 4.5); XCTAssertEqual(c.profile.bcs, 5); XCTAssertEqual(c.weightLog.map(\.id), ["a"])
+    }
 }

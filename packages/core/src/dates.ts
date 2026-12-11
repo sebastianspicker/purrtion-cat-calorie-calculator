@@ -7,7 +7,7 @@ export function isISODate(value: unknown): value is string {
   const date = new Date(Date.UTC(y, m - 1, d));
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
-export function parseISODate(value: string): number {
+function parseISODate(value: string): number {
   if (!isISODate(value)) throw new RangeError(`Expected a valid YYYY-MM-DD date, got ${JSON.stringify(value)}`);
   return Date.parse(`${value}T00:00:00Z`);
 }
@@ -22,6 +22,7 @@ export function todayLocalISO(now: Date = new Date()): string {
 }
 /** The estimated birth date of a cat that is `years` old on `asOf`. The apps store an approximate age this way so it keeps growing (ENGINE.md §1).
  * Days round up, so the age on `asOf` is never below the entered one (1 year must not become 365 days, which the engine reads as 11.99 months). */
-export function birthDateFromAge(years: number, asOf: string): string {
+export function birthDateFromAge(years: number, asOf: string): string | null {
+  if (!(years >= 0 && years <= 30)) return null; // the validator's approxAgeYears range; also rejects NaN
   return new Date(parseISODate(asOf) - Math.ceil(years * model.units.daysPerYear) * MS_PER_DAY).toISOString().slice(0, 10);
 }

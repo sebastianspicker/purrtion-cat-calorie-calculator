@@ -5,7 +5,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT.parent / "purrtion-scaffold.zip"
+OUTPUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT.parent / "purrtion-source.zip"
 EXCLUDE = {".git", "node_modules", "dist", ".build", ".swiftpm", "DerivedData", ".DS_Store", "__pycache__", ".venv", "venv",
            "playwright-results", "playwright-report", "test-results", "coverage", ".nyc_output", ".pytest_cache", "screenshots",
            # Private notes, ledgers and agent working state (mirrors .gitignore).
@@ -15,7 +15,7 @@ EXCLUDE_NAMES = (".env*", "*.pem", "*.key", "*.p12", "*.p8", "*.mobileprovision"
                  "*.private.*", "*.ledger", "*.ledger.*", "LEDGER*.md", "*_ledger.md", "*-ledger.md", "ALPHA_AUDIT_*.md", "ALPHA_IMPLEMENTATION_LEDGER.md", "ALPHA_PR_DESCRIPTION.md",
                  "AGENTS.md", "AGENT.md", "CLAUDE.md", "CODEX.md", "GEMINI.md", "copilot-instructions.md",
                  "settings.local.json", "CLAUDE.local.md", "AGENTS.local.md",
-                 "purrtion-plan*.json", "purrtion-portions*.csv", "purrtion-recovery*.json", "plan-backup-*.json", "plan-v1-backup*.json", "plan.json",
+                 "purrtion-plan*.json", "purrtion-portions*.csv", "purrtion-recovery*.json", "plan-backup-*.json", "plan-recovery-*.json", "plan-v1-backup*.json", "plan.json",
                  "*.plan.json", "*.log", "junit*.xml", "*.lcov", "*.xcuserstate", "*.zip", "._*", "Thumbs.db")
 EXCLUDE = {name.casefold() for name in EXCLUDE}
 EXCLUDE_NAMES = tuple(pattern.casefold() for pattern in EXCLUDE_NAMES)
@@ -27,5 +27,5 @@ with ZipFile(OUTPUT, "w", ZIP_DEFLATED, compresslevel=9) as archive:
         relative = path.relative_to(ROOT)
         # Symlinks are skipped so a link inside the repo cannot pull an outside file into the archive.
         if path.is_file() and not path.is_symlink() and path != OUTPUT and not excluded(relative):
-            archive.write(path, Path("cat-calorie-calculator") / relative)
+            archive.write(path, Path("purrtion") / relative)
 print(OUTPUT)

@@ -9,7 +9,7 @@ import type { CatIcon } from '../../../packages/core/src/index.js';
 export type Expression = 'happy' | 'curious' | 'thinking';
 const INK = '#2B2541', SAKURA = '#E8779E', SAKURA_LIGHT = '#F4A9C2', SKY = '#8DBDEB', SKY_INK = '#2C64A0', YOLK = '#F5CF6B';
 /** A stable pastel for a cat id (FNV-1a hash → hue). */
-export function pastelFor(id: string): string {
+function pastelFor(id: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) { hash ^= id.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
   return `hsl(${(hash >>> 0) % 360} 72% 86%)`;
@@ -41,10 +41,10 @@ export function wizardHat(): SVGElement {
     s('path', { d: 'M21.6 18.6 Q32 21.6 42.4 18.6 L43.4 21 Q32 24.4 20.6 21 Z', fill: SAKURA, stroke: INK, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }),
     s('path', { d: 'M31 7.5 l1.2 2.5 2.7 .3 -2 1.8 .6 2.7 -2.5 -1.4 -2.4 1.4 .6 -2.7 -2 -1.8 2.7 -.3 Z', fill: YOLK, stroke: SKY_INK, 'stroke-width': 0.6 }));
 }
-export interface MascotOptions { size?: number; tint?: string | null; expression?: Expression; hat?: boolean; label?: string }
+interface MascotOptions { size: number; tint?: string | null; expression?: Expression; hat?: boolean; label?: string }
 /** The cat-face mark. Decorative (aria-hidden) unless a label is given. */
-export function catFace(options: MascotOptions = {}): SVGElement {
-  const size = options.size ?? 40;
+export function catFace(options: MascotOptions): SVGElement {
+  const size = options.size;
   const svg = s('svg', { class: 'cat-face', viewBox: options.hat ? '0 -4 64 60' : '0 6 64 50', width: size, height: size, focusable: 'false' });
   if (options.label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', options.label); }
   else svg.setAttribute('aria-hidden', 'true');
@@ -54,7 +54,7 @@ export function catFace(options: MascotOptions = {}): SVGElement {
   return svg;
 }
 /** Per-cat avatar: the face on the cat's own pastel, with the cat's icon as a round badge at the bottom right. */
-export function avatar(id: string, size = 40, icon: CatIcon | null = null): HTMLElement {
+export function avatar(id: string, size: number, icon: CatIcon | null): HTMLElement {
   const svg = catFace({ size, tint: pastelFor(id) }); svg.classList.add('avatar');
   return h('span', { class: 'avatar-wrap' }, svg, icon ? iconBadge(icon, size) : null);
 }

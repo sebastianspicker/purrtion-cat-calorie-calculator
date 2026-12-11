@@ -1,8 +1,8 @@
-import { calculatePlan, defaultProfile, catIcons, todayLocalISO, daysBetween, birthDateFromAge, addWeighIn, removeWeighIn, byDateThenId, chronicMedicalFlags, acuteMedicalFlags, medicalFlags,
+import { calculatePlan, staleTrendDate, defaultProfile, catIcons, todayLocalISO, daysBetween, birthDateFromAge, energyModel, addWeighIn, removeWeighIn, byDateThenId, chronicMedicalFlags, acuteMedicalFlags, medicalFlags,
   type Cat, type CatResult, type Goal, type TargetSource, type Meal, type WeightEntry, type Profile, type MedicalFlag,
   type CatIcon, type Sex, type Neutered, type Lifestyle, type MuscleCondition, type ReproductionStatus, type Stage, type IdealWeightSource } from '../../../../packages/core/src/index.js';
-import { h, fill, button, field, selectField, radioGroup, checkbox, formNumber, optionalNumber, wholeKcal, formText, newId, markDirty, errorText,
-  notice, chip, table, setValue, decimal, inputNumber, type Child } from '../dom.js';
+import { h, removeButton, fill, button, field, selectField, radioGroup, checkbox, formNumber, optionalNumber, wholeKcal, formText, newId, markDirty, errorText,
+  notice, chip, refill, table, setValue, decimal, inputNumber, type Child } from '../dom.js';
 import { t, msg, num, dateText, type UiKey } from '../i18n.js';
 import { createEstimateView } from '../estimate.js';
 import { weightChart } from '../chart.js';
@@ -11,12 +11,14 @@ import { catIconSvg } from '../cat-icons.js';
 import { goalLabel } from './household.js';
 import type { AppContext } from '../context.js';
 
-export const lifestyles: readonly Lifestyle[] = ['sedentary', 'typical', 'active'];
+const limits = energyModel.limits;
+
+const lifestyles: readonly Lifestyle[] = ['sedentary', 'typical', 'active'];
 export function lifestyleChoices(): [string, string, string][] {
   return [...lifestyles.map(l => [l, t(`lifestyle.${l}`), t(`lifestyle.${l}.help`)] as [string, string, string]),
     ['', t('lifestyle.default'), t('lifestyle.default.help')]];
 }
-export function bcsDescription(value: string): string { return value ? t(`bcs.${value}` as UiKey) : t('bcs.none'); }
+function bcsDescription(value: string): string { return value ? t(`bcs.${value}` as UiKey) : t('bcs.none'); }
 /** BCS 1–9 as pills, plus "not scored"; the selected score's description is shown below. */
 export function bcsPicker(name: string, value: number | null): HTMLElement {
   const describe = h('p', { class: 'bcs-description', id: `${name}-description`, 'aria-live': 'polite' }, bcsDescription(value === null ? '' : String(value)));
@@ -53,9 +55,12 @@ const mcsChoices = (): [string, string][] => [['', t('mcs.none')], ['normal', t(
 const reproChoices = (): [ReproductionStatus, string][] => [['none', t('repro.none')], ['gestation', t('repro.gestation')], ['lactation', t('repro.lactation')]];
 const integerChoices = (max: number, empty: string): [string, string][] => [['', empty], ...Array.from({ length: max }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])];
 
+/** Pregnancy and lactation apply only to a cat that is not male and not neutered (the wizard uses the same rule). */
+export const reproductionRelevant = (sex: string, neutered: string): boolean => sex !== 'male' && neutered !== 'yes';
 export function catPage(ctx: AppContext, id: string): HTMLElement {
   const cat = ctx.store.plan.cats.find(c => c.id === id)!;
-  const asOf = todayLocalISO();
+  // Re-read at each update: a page left open past midnight must not compute for yesterday.
+  let asOf = todayLocalISO();
   const p = cat.profile;
   const form = h('form', { class: 'editor-form' });
   const error = h('p', { class: 'form-error', role: 'alert' });
@@ -70,7 +75,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
       field(t('meal.label'), `${meal.id}-label`, meal.label),
       selectField(t('meal.food'), `${meal.id}-food`, meal.foodId, foodChoices),
       field(t('meal.grams'), `${meal.id}-grams`, meal.grams, { numeric: true, maxDecimals: 2, unit: 'g' }));
-    row.append(button(t('ui.remove'), () => { row.remove(); dirty(); update(); }, 'button subtle'));
+    row.append(removeButton(`${meal.id}-label`, () => { row.remove(); dirty(); update(); }));
     return row;
   }
   meals.append(...cat.meals.map(mealRow));
@@ -80,6 +85,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const birthField = field(t('profile.birthDate'), 'cat-birth', p.birthDate ?? '', { type: 'date', required: false });
   const approxField = field(t('profile.approxAge'), 'cat-age-years', p.approxAgeYears ?? '', { numeric: true, maxDecimals: 2, required: false, unit: t('unit.years'), help: t('profile.approxAge.help') });
   const neuterDate = field(t('profile.neuteredDate'), 'cat-neutered-date', p.neuteredDate ?? '', { type: 'date', required: false, help: t('profile.neuteredDate.help') });
+  // As the wizard and the Mac app: no date can lie in the future (the engine would ignore it). Refreshed by update(), so a page open past midnight accepts today.
+  const dateMax = () => { for (const box of [birthField, neuterDate, logDate]) box.querySelector('input')!.max = asOf; };
   const adultWeight = field(t('weights.expectedAdult'), 'cat-adult-weight', p.expectedAdultWeightKg ?? '', { numeric: true, maxDecimals: 3, required: false, unit: 'kg', help: t('weights.expectedAdult.help') });
   const r = p.reproduction;
   const litter = selectField(t('repro.litter'), 'repro-litter', r.litterSize === null ? '' : String(r.litterSize), integerChoices(12, t('repro.notEntered')));
@@ -88,7 +95,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const idealSource = radioGroup(t('weights.source'), 'cat-ideal-source', p.idealWeightSource ?? 'veterinarian',
     [['veterinarian', t('weights.source.vet')], ['estimate', t('weights.source.estimate')]], 'segmented');
   // Offered only while the ideal weight is a BCS estimate (parity with the Mac app).
-  const reestimate = h('div', { class: 'form-actions' }, button(t('weights.reestimate'), () => { setValue(form, 'cat-ideal', ''); setValue(form, 'cat-ideal-source', 'veterinarian'); dirty(); renderLog(); update(); }, 'button subtle'),
+  const reestimate = h('div', { class: 'form-actions' }, button(t('weights.reestimate'), () => { setValue(form, 'cat-ideal', ''); setValue(form, 'cat-ideal-source', 'veterinarian'); dirty(); update(); }, 'button subtle'),
     h('small', { class: 'caption' }, t('weights.reestimate.help')));
   const reproSection = h('section', { class: 'section sticker' }, h('h2', null, t('repro.title')), h('p', { class: 'caption' }, t('repro.help')),
     h('div', { class: 'fields-grid' }, selectField(t('repro.status'), 'repro-status', r.status, reproChoices()), litter, week, preWeight));
@@ -127,7 +134,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   // ---- Meals ----
   const addMeal = button(t('meal.add'), () => {
     if (!foodChoices[0]) { error.textContent = t('meal.noFood'); return; }
-    if (meals.children.length >= 24) { error.textContent = t('meal.max'); return; }
+    if (meals.children.length >= limits.mealsPerCat) { error.textContent = t('meal.max', { max: String(limits.mealsPerCat) }); return; }
     meals.append(mealRow({ id: newId('meal'), label: t('meal.new'), foodId: foodChoices[0][0], grams: 0 })); dirty(); update();
   }, 'button subtle');
   form.append(h('section', { class: 'section sticker' }, h('div', { class: 'section-heading' }, h('h2', null, t('meal.title')), addMeal),
@@ -142,24 +149,26 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const logBcs = selectField(t('log.bcs'), 'log-bcs', '', integerChoices(9, t('log.bcsNone')));
   const logDate = field(t('log.date'), 'log-date', asOf, { type: 'date', required: false });
   const logWeight = field(t('log.weight'), 'log-weight', '', { numeric: true, maxDecimals: 3, required: false, unit: 'kg' });
-  logDate.querySelector('input')!.max = asOf;
+  dateMax();
   function addEntry(): void {
     try {
+      // The page may have been open since before midnight: today's weigh-in must not count as a future date.
+      const today = todayLocalISO(); logDate.querySelector('input')!.max = today;
       const date = formText(form, 'log-date'); const weightKg = decimal(formText(form, 'log-weight'), t('log.weight'), 3);
       if (!date) throw new Error(t('log.dateRequired'));
-      if (daysBetween(date, asOf) < 0) throw new Error(t('log.dateFuture'));
-      if (weightKg < 0.1 || weightKg > 40) throw new Error(t('log.weightRange'));
+      if (daysBetween(date, today) < 0) throw new Error(t('log.dateFuture'));
+      if (weightKg < limits.weightKgMin || weightKg > limits.weightKgMax) throw new Error(t('log.weightRange', { min: num(limits.weightKgMin), max: num(limits.weightKgMax) }));
       // One weigh-in per day: an entry on the same date is replaced, after asking.
       const others = log.filter(e => e.date !== date);
       if (others.length < log.length && !confirm(t('log.replaceConfirm', { date: dateText(date) }))) return;
-      if (others.length >= 1000) throw new Error(t('log.max'));
+      if (others.length >= limits.weighInsPerCat) throw new Error(t('log.max', { max: String(limits.weighInsPerCat) }));
       const bcsText = formText(form, 'log-bcs');
-      applyLogRule(c => addWeighIn(c, { id: newId('weigh'), date, weightKg, bcs: bcsText ? Number(bcsText) : null }));
+      applyLogRule(c => addWeighIn(c, { id: newId('weigh'), date, weightKg, bcs: bcsText ? Number(bcsText) : null }, today));
       setValue(form, 'log-weight', ''); setValue(form, 'log-bcs', '');
       logError.textContent = ''; dirty(); renderLog(); update();
     } catch (err) { logError.textContent = errorText(err); }
   }
-  function dropEntry(e: WeightEntry): void { applyLogRule(c => removeWeighIn(c, e.id)); dirty(); renderLog(); update(); }
+  function dropEntry(e: WeightEntry): void { applyLogRule(c => removeWeighIn(c, e.id, todayLocalISO())); dirty(); renderLog(); update(); }
   /** Runs a core weigh-in rule (ENGINE.md "Current weight") on the log. The form's weight and BCS change only when the rule sets them,
    * which the NaN and null placeholders reveal (the form fields may hold unfinished text). */
   function applyLogRule(rule: (c: Cat) => Cat): void {
@@ -170,10 +179,11 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   }
   logWeight.querySelector('input')!.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); addEntry(); } });
   function renderLog(): void {
+    asOf = todayLocalISO();
     const sorted = [...log].sort(byDateThenId).reverse();
-    fill(logTable, sorted.length ? table([t('log.date'), t('log.weight'), t('log.bcs'), ''], sorted.map(e => [dateText(e.date), `${num(e.weightKg, 2)} kg`,
+    fill(logTable, sorted.length ? table([t('log.date'), t('log.weight'), t('log.bcs'), h('span', { class: 'visually-hidden' }, t('ui.remove'))], sorted.map(e => [dateText(e.date), `${num(e.weightKg, 2)} kg`,
       e.bcs === null ? t('log.bcsNone') : String(e.bcs),
-      button(t('ui.remove'), () => dropEntry(e), 'button subtle')]), t('log.title'))
+      Object.assign(button(t('ui.remove'), () => dropEntry(e), 'button subtle'), { ariaLabel: `${t('ui.remove')} ${dateText(e.date)}` })]), t('log.title'))
       : h('p', { class: 'caption' }, t('log.empty')));
     const ideal = optionalIdeal();
     fill(chartBox, weightChart(log.filter(e => daysBetween(e.date, asOf) >= 0), ideal));
@@ -188,26 +198,30 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     button(t('cat.discard'), () => {
       if (!confirm(t('cat.discardConfirm'))) return;
       form.dataset.dirty = 'false';
-      ctx.store.discardEdits();
+      ctx.store.discardEdits(true);
       ctx.render();
     }, 'button'),
     button(t('cat.remove'), () => {
       if (ctx.store.plan.cats.length <= 1) { error.textContent = t('cat.keepOne'); return; }
       if (confirm(t('cat.removeConfirm', { name: cat.name }))) {
-        ctx.store.commit({ ...ctx.store.plan, cats: ctx.store.plan.cats.filter(c => c.id !== id) }); form.dataset.dirty = 'false'; ctx.navigate({ kind: 'household' });
+        if (ctx.store.commit({ ...ctx.store.plan, cats: ctx.store.plan.cats.filter(c => c.id !== id) })) ctx.notify(t('cat.removed', { name: cat.name }), 'success');
+        form.dataset.dirty = 'false'; ctx.navigate({ kind: 'household' });
       }
     }, 'button danger')));
 
   // ---- Reading the form ----
   function read(): Cat {
+    asOf = todayLocalISO();
     const mode = formText(form, 'age-mode'), neutered = formText(form, 'cat-neutered') as Neutered, sex = formText(form, 'cat-sex') as Sex;
-    const reproRelevant = sex !== 'male' && neutered !== 'yes';
-    const status = (reproRelevant ? formText(form, 'repro-status') : 'none') as ReproductionStatus;
+    const status = (reproductionRelevant(sex, neutered) ? formText(form, 'repro-status') : 'none') as ReproductionStatus;
     const int = (name: string) => { const v = formText(form, name); return v ? Number(v) : null; };
     const ideal = optionalNumber(form, 'cat-ideal', t('weights.ideal'), 3);
     // An approximate age is stored as an estimated birth date so the cat keeps ageing.
     const years = mode === 'approx' ? optionalNumber(form, 'cat-age-years', t('profile.approxAge'), 2) : null;
     if (years !== null && years > 30) throw new Error(t('error.approxAgeRange'));
+    // Saving "approximate" with no age would silently clear a birth date the cat had.
+    if (mode === 'approx' && years === null) throw new Error(t('error.approxAgeMissing'));
+    if (mode === 'birth' && formText(form, 'cat-birth') && daysBetween(formText(form, 'cat-birth'), todayLocalISO()) < 0) throw new Error(t('wizard.age.future'));
     const profile: Profile = {
       birthDate: mode === 'birth' ? formText(form, 'cat-birth') || null : years === null ? null : birthDateFromAge(years, asOf),
       approxAgeYears: null,
@@ -216,7 +230,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
       bcs: int('cat-bcs'), mcs: (formText(form, 'cat-mcs') || null) as MuscleCondition | null,
       idealWeightKg: ideal,
       idealWeightSource: ideal === null ? null : (formText(form, 'cat-ideal-source') || 'veterinarian') as IdealWeightSource,
-      expectedAdultWeightKg: optionalNumber(form, 'cat-adult-weight', t('weights.expectedAdult'), 3),
+      // Shown only for kittens; otherwise the stored value is kept, never re-parsed from a field the user cannot see.
+      expectedAdultWeightKg: lastStage === 'kitten' ? optionalNumber(form, 'cat-adult-weight', t('weights.expectedAdult'), 3) : p.expectedAdultWeightKg,
       reproduction: { status, litterSize: status === 'lactation' ? int('repro-litter') : null, lactationWeek: status === 'lactation' ? int('repro-week') : null,
         preBreedingWeightKg: status === 'gestation' ? optionalNumber(form, 'repro-preweight', t('repro.preWeight'), 3) : null },
       medical: readMedical(form, 'medical-'),
@@ -260,7 +275,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
       + (storeIbw === null ? '' : `\n\n${t('use.confirmIbw', { kg: num(storeIbw, 2) })}`);
     if (!confirm(text)) return;
     setValue(form, 'cat-target', String(kcal)); setValue(form, 'cat-target-source', 'provisional');
-    if (storeIbw !== null) { setValue(form, 'cat-ideal', inputNumber(storeIbw)); setValue(form, 'cat-ideal-source', 'estimate'); renderLog(); }
+    if (storeIbw !== null) { setValue(form, 'cat-ideal', inputNumber(storeIbw)); setValue(form, 'cat-ideal-source', 'estimate'); }
     dirty();
     useNote.textContent = t('use.applied', { kcal: num(kcal, 0) }); update();
   }
@@ -281,13 +296,15 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const tr = result.trend, s = tr.suggestion;
     const latest = log.filter(e => daysBetween(e.date, asOf) >= 0).sort(byDateThenId).at(-1);
     const due = latest ? tr.nextWeighInDays - daysBetween(latest.date, asOf) : null;
+    const stale = staleTrendDate({ ...cat, weightLog: log }, asOf, tr);
     const applicable = s !== null && ((s.action === 'increase' || s.action === 'decrease') && s.suggestedKcal !== null || s.action === 'switch-to-maintenance');
-    fill(trendBox, h('h3', null, t('trend.title')),
+    refill(trendBox, h('h3', null, t('trend.title')),
       h('dl', { class: 'stat-list' },
         h('dt', null, t('trend.rate')), h('dd', null, tr.ratePercentPerWeek === null ? t('trend.notEnough') : t('trend.ratePercent', { value: num(tr.ratePercentPerWeek, 2) })),
         h('dt', null, t('trend.change')), h('dd', null, tr.change28dPercent === null ? t('trend.notEnough') : t('trend.percent', { value: num(tr.change28dPercent, 1) })),
         h('dt', null, t('trend.cadence')), h('dd', null, t('trend.every', { days: String(tr.nextWeighInDays) })),
         h('dt', null, t('trend.next')), h('dd', { 'data-testid': 'next-weigh-in' }, due === null ? t('trend.nextNow') : due <= 0 ? t('trend.due') : t('trend.inDays', { days: String(due) }))),
+      stale ? notice(t('trend.stale', { date: dateText(stale) }), 'warning') : null,
       s ? h('div', { class: `suggestion action-${s.action}` }, h('p', null, h('strong', null, msg(`action.${s.action}`)), ' ', msg(`reason.${s.reason}`)),
         s.suggestedKcal !== null ? h('p', null, t('suggest.kcal', { kcal: num(wholeKcal(s.suggestedKcal), 0) })) : null,
         applicable ? button(t('suggest.apply'), applySuggestion, 'button') : null)
@@ -314,7 +331,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const balance = ctx.store.plan.foods.find(f => f.id === c.balanceFoodId)?.name ?? '';
     // A referral shows grams only: no kcal figure is derived for a cat that needs a veterinarian first (parity with the Mac app).
     const refer = r.estimate.status === 'refer';
-    fill(portionBox, h('h3', null, t('portions.title')),
+    refill(portionBox, h('h3', null, t('portions.title')),
       h('div', { class: 'portion-figure' }, h('span', { class: 'figure-number', 'data-testid': 'cat-preview-dry' }, String(r.balanceGramsRounded), h('span', { class: 'unit' }, ' g')),
         h('span', { class: 'figure-label' }, t('portions.balanceOf', { food: balance }))),
       h('p', { class: 'caption' }, t('portions.exact', { grams: num(r.balanceGramsExact, 2) })),
@@ -330,14 +347,18 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const mode = formText(form, 'age-mode'), sex = formText(form, 'cat-sex'), neutered = formText(form, 'cat-neutered');
     birthField.hidden = mode !== 'birth'; approxField.hidden = mode !== 'approx';
     neuterDate.hidden = neutered !== 'yes';
-    reproSection.hidden = sex === 'male' || neutered === 'yes';
+    reproSection.hidden = !reproductionRelevant(sex, neutered);
     idealSource.hidden = formText(form, 'cat-ideal') === '';
     reestimate.hidden = idealSource.hidden || formText(form, 'cat-ideal-source') !== 'estimate';
     const status = formText(form, 'repro-status');
     litter.hidden = status !== 'lactation'; week.hidden = status !== 'lactation'; preWeight.hidden = status !== 'gestation';
     adultWeight.hidden = lastStage !== 'kitten';
+    // A hidden invalid field would make the browser refuse Save without a message; disabled fields skip validation (read() ignores them).
+    form.querySelectorAll<HTMLInputElement>('input[pattern], input[max]').forEach(input => { input.disabled = input.closest('[hidden]') !== null; });
   }
   function update(): void {
+    asOf = todayLocalISO(); dateMax();
+    sync(); // enable a field revealed by this change before read() looks at it (disabled fields read as empty)
     try {
       const plan = candidate(); const result = calculatePlan(plan, { asOf }).cats.find(c => c.id === id)!;
       const c = plan.cats.find(x => x.id === id)!;
@@ -366,6 +387,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   form.addEventListener('submit', event => {
     event.preventDefault();
     try {
+      if (formText(form, 'log-weight')) throw new Error(t('log.pending')); // Save would silently drop a weigh-in that was typed but not added
       const persisted = ctx.store.commit(candidate()); form.dataset.dirty = 'false';
       // Not persisted (recovery mode or a failed write): the store notice explains it instead of a "saved" flash.
       if (persisted) ctx.notify(t('cat.saved', { name: formText(form, 'cat-name') }), 'success');
@@ -397,6 +419,7 @@ export function addCatDialog(ctx: AppContext): void {
     field(t('target.kcal'), 'new-cat-target', '', { numeric: true, maxDecimals: 2, unit: t('unit.kcalPerDay') }), error,
     h('div', { class: 'form-actions' }, button(t('ui.cancel'), cancel), h('button', { type: 'submit', class: 'button primary' }, t('quick.create'))));
   form.addEventListener('submit', event => { event.preventDefault(); try {
+    if (ctx.store.discardEdits()) ctx.render(); // picks up a plan another tab saved while the dialog was open, instead of overwriting it
     const balance = defaultBalanceFood(ctx); if (!balance) throw new Error(t('meal.noFood'));
     const cat: Cat = { id: newId('cat'), name: formText(form, 'new-cat-name'), icon: null, weightKg: formNumber(form, 'new-cat-weight', t('profile.weight'), 3),
       targetKcal: formNumber(form, 'new-cat-target', t('target.kcal'), 2), goal: 'maintain', targetSource: 'owner', extraKcal: 0, balanceFoodId: balance, meals: [], profile: defaultProfile(), weightLog: [] };

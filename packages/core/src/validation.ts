@@ -2,9 +2,16 @@ import { catIcons, energyUnits, medicalFlags, type Activity, type Analysis, type
   type Plan, type PlanV1, type Profile, type Reproduction, type WeightEntry } from './models.js';
 import { isISODate } from './dates.js';
 import { labelKcalPerGram, meKcalPer100g, moistureUsed } from './food-analysis.js';
+import { model } from './generated/model.js';
+import { allocateRounded } from './calculation.js'; // called only at run time, so the import cycle is harmless
 
+const limits = model.limits;
+
+/** Rules the editors can trigger; the apps translate these instead of showing the English detail. */
+export type PlanErrorCode = 'number' | 'whole' | 'length' | 'characters' | 'constituents' | 'moisture' | 'shares' | 'density' | 'energyRequired';
 export class PlanError extends Error {
-  constructor(public readonly path: string, detail: string) {
+  constructor(public readonly path: string, detail: string, public readonly code: PlanErrorCode | null = null,
+    public readonly params: Readonly<Record<string, number>> = {}) {
     super(`${path}: ${detail}`); this.name = 'PlanError';
   }
 }
@@ -18,9 +25,9 @@ const FORBIDDEN_SINGLE_LINE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/;
 const FORBIDDEN_MULTI_LINE = /[\u0000-\u0008\u000B-\u001F\u007F\u202A-\u202E\u2066-\u2069]/;
 function text(value: unknown, path: string, max = 120, allowEmpty = false, multiline = false): string {
   if (typeof value !== 'string' || (!allowEmpty && !value.trim()) || value.length > max)
-    throw new PlanError(path, `expected ${allowEmpty ? '0' : '1'}–${max} characters`);
+    throw new PlanError(path, `expected ${allowEmpty ? '0' : '1'}–${max} characters`, 'length', { min: allowEmpty ? 0 : 1, max });
   if ((multiline ? FORBIDDEN_MULTI_LINE : FORBIDDEN_SINGLE_LINE).test(value))
-    throw new PlanError(path, 'must not contain control or bidirectional formatting characters');
+    throw new PlanError(path, 'must not contain control or bidirectional formatting characters', 'characters');
   return value;
 }
 function id(value: unknown, path: string): string {
@@ -30,12 +37,12 @@ function id(value: unknown, path: string): string {
 }
 function number(value: unknown, path: string, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
-    throw new PlanError(path, `expected a finite number between ${min} and ${max}`);
+    throw new PlanError(path, `expected a finite number between ${min} and ${max}`, 'number', { min, max });
   return value;
 }
 function integer(value: unknown, path: string, min: number, max: number): number {
   const result = number(value, path, min, max);
-  if (!Number.isInteger(result)) throw new PlanError(path, `expected a whole number between ${min} and ${max}`);
+  if (!Number.isInteger(result)) throw new PlanError(path, `expected a whole number between ${min} and ${max}`, 'whole', { min, max });
   return result;
 }
 function choice<const T extends readonly string[]>(value: unknown, path: string, options: T): T[number] {
@@ -62,7 +69,7 @@ function unique(items: { id: string }[], path: string): void {
   if (new Set(items.map(item => item.id)).size !== items.length) throw new PlanError(path, 'IDs must be unique within this list');
 }
 const percent = (value: unknown, path: string) => number(value, path, 0, 100);
-const weight = (value: unknown, path: string) => number(value, path, 0.1, 40);
+const weight = (value: unknown, path: string) => number(value, path, limits.weightKgMin, limits.weightKgMax);
 const bcs = (value: unknown, path: string) => integer(value, path, 1, 9);
 function analysis(value: unknown, path: string, type: Food['type']): Analysis {
   const o = record(value, path);
@@ -72,9 +79,9 @@ function analysis(value: unknown, path: string, type: Food['type']): Analysis {
     moisture: nullable(o.moisture, `${path}.moisture`, percent), kind: choice(o.kind, `${path}.kind`, ['prepared', 'fresh']),
   };
   if (result.moisture === null && type !== 'dry') throw new PlanError(`${path}.moisture`, 'moisture may only be omitted for dry food');
-  if (moistureUsed(result) >= 100) throw new PlanError(`${path}.moisture`, 'moisture must be below 100%');
+  if (moistureUsed(result) >= 100) throw new PlanError(`${path}.moisture`, 'moisture must be below 100%', 'moisture');
   if (moistureUsed(result) + result.protein + result.fat + result.fibre + result.ash > 100 + 1e-9)
-    throw new PlanError(path, 'constituents must not add up to more than 100%');
+    throw new PlanError(path, 'constituents must not add up to more than 100%', 'constituents');
   return result;
 }
 function food(value: unknown, path: string): Food {
@@ -91,13 +98,13 @@ function food(value: unknown, path: string): Food {
     note: text(o.note, `${path}.note`, 1000, true, true),
   };
   if (energySource === 'analysis' && !result.analysis) throw new PlanError(`${path}.analysis`, 'required when energy comes from the analysis');
-  if (energySource !== 'analysis' && result.energyPerUnit === null) throw new PlanError(`${path}.energyPerUnit`, 'required unless energy comes from the analysis');
+  if (energySource !== 'analysis' && result.energyPerUnit === null) throw new PlanError(`${path}.energyPerUnit`, 'required unless energy comes from the analysis', 'energyRequired');
   return result;
 }
 function meal(value: unknown, path: string): Meal {
   const o = record(value, path);
   return { id: id(o.id, `${path}.id`), label: text(o.label, `${path}.label`),
-    foodId: id(o.foodId, `${path}.foodId`), grams: number(o.grams, `${path}.grams`, 0, 1000) };
+    foodId: id(o.foodId, `${path}.foodId`), grams: number(o.grams, `${path}.grams`, 0, limits.mealGramsMax) };
 }
 function reproduction(value: unknown, path: string): Reproduction {
   const o = record(value, path);
@@ -127,7 +134,7 @@ function profile(value: unknown, path: string): Profile {
     expectedAdultWeightKg: nullable(o.expectedAdultWeightKg, `${path}.expectedAdultWeightKg`, weight),
     reproduction: reproduction(o.reproduction, `${path}.reproduction`), medical,
     endOfLife: boolean(o.endOfLife, `${path}.endOfLife`),
-    verifiedIntakeKcal: nullable(o.verifiedIntakeKcal, `${path}.verifiedIntakeKcal`, (v, p) => number(v, p, 1, 3000)),
+    verifiedIntakeKcal: nullable(o.verifiedIntakeKcal, `${path}.verifiedIntakeKcal`, (v, p) => number(v, p, limits.kcalMin, limits.kcalMax)),
   };
 }
 function weightEntry(value: unknown, path: string): WeightEntry {
@@ -137,16 +144,16 @@ function weightEntry(value: unknown, path: string): WeightEntry {
 }
 function cat(value: unknown, path: string): Cat {
   const o = record(value, path);
-  const meals = list(o.meals, `${path}.meals`, 0, 24, meal); unique(meals, `${path}.meals`);
-  const weightLog = list(o.weightLog, `${path}.weightLog`, 0, 1000, weightEntry); unique(weightLog, `${path}.weightLog`);
+  const meals = list(o.meals, `${path}.meals`, 0, limits.mealsPerCat, meal); unique(meals, `${path}.meals`);
+  const weightLog = list(o.weightLog, `${path}.weightLog`, 0, limits.weighInsPerCat, weightEntry); unique(weightLog, `${path}.weightLog`);
   return {
     id: id(o.id, `${path}.id`), name: text(o.name, `${path}.name`),
     icon: nullable(o.icon, `${path}.icon`, (v, p) => choice(v, p, catIcons)),
     weightKg: weight(o.weightKg, `${path}.weightKg`),
     goal: choice(o.goal, `${path}.goal`, ['loss', 'maintain', 'gain']),
-    targetKcal: number(o.targetKcal, `${path}.targetKcal`, 1, 3000),
+    targetKcal: number(o.targetKcal, `${path}.targetKcal`, limits.kcalMin, limits.kcalMax),
     targetSource: choice(o.targetSource, `${path}.targetSource`, ['provisional', 'owner', 'veterinarian']),
-    extraKcal: number(o.extraKcal, `${path}.extraKcal`, 0, 3000),
+    extraKcal: number(o.extraKcal, `${path}.extraKcal`, 0, limits.kcalMax),
     balanceFoodId: id(o.balanceFoodId, `${path}.balanceFoodId`), meals,
     profile: profile(o.profile, `${path}.profile`), weightLog,
   };
@@ -157,13 +164,13 @@ function activity(value: unknown, path: string): Activity {
     sharePercent: number(o.sharePercent, `${path}.sharePercent`, 0, 100) };
 }
 function activities(value: unknown): Activity[] {
-  const result = list(value, 'activities', 1, 12, activity); unique(result, 'activities');
+  const result = list(value, 'activities', 1, limits.activities, activity); unique(result, 'activities');
   if (Math.abs(result.reduce((sum, a) => sum + a.sharePercent, 0) - 100) > 1e-6)
-    throw new PlanError('activities', 'shares must add up to 100%');
+    throw new PlanError('activities', 'shares must add up to 100%', 'shares');
   return result;
 }
 function checkDensity(kcalPerGram: number, name: string): void {
-  if (!(kcalPerGram >= 0.01 && kcalPerGram <= 10)) throw new PlanError(`food ${name}`, 'energy must be between 0.01 and 10 kcal/g; check the unit');
+  if (!(kcalPerGram >= 0.01 && kcalPerGram <= 10)) throw new PlanError(`food ${name}`, 'energy must be between 0.01 and 10 kcal/g; check the unit', 'density');
 }
 
 function foodV1(value: unknown, path: string): FoodV1 {
@@ -180,21 +187,21 @@ function foodV1(value: unknown, path: string): FoodV1 {
 }
 function catV1(value: unknown, path: string): CatV1 {
   const o = record(value, path);
-  const meals = list(o.meals, `${path}.meals`, 0, 24, meal); unique(meals, `${path}.meals`);
+  const meals = list(o.meals, `${path}.meals`, 0, limits.mealsPerCat, meal); unique(meals, `${path}.meals`);
   return {
     id: id(o.id, `${path}.id`), name: text(o.name, `${path}.name`),
     weightKg: weight(o.weightKg, `${path}.weightKg`),
     goal: choice(o.goal, `${path}.goal`, ['loss', 'maintain', 'gain']),
-    targetKcal: number(o.targetKcal, `${path}.targetKcal`, 1, 3000),
+    targetKcal: number(o.targetKcal, `${path}.targetKcal`, limits.kcalMin, limits.kcalMax),
     targetSource: choice(o.targetSource, `${path}.targetSource`, ['provisional', 'owner', 'veterinarian']),
-    extraKcal: number(o.extraKcal, `${path}.extraKcal`, 0, 3000),
+    extraKcal: number(o.extraKcal, `${path}.extraKcal`, 0, limits.kcalMax),
     dryFoodId: id(o.dryFoodId, `${path}.dryFoodId`), meals,
   };
 }
 /** Validates a legacy v1 document with the v1 rules (dry food must be dry, meals must be wet). */
 function parsePlanV1(o: Record<string, unknown>): PlanV1 {
-  const foods = list(o.foods, 'foods', 1, 100, foodV1); unique(foods, 'foods');
-  const cats = list(o.cats, 'cats', 1, 50, catV1); unique(cats, 'cats');
+  const foods = list(o.foods, 'foods', 1, limits.foods, foodV1); unique(foods, 'foods');
+  const cats = list(o.cats, 'cats', 1, limits.cats, catV1); unique(cats, 'cats');
   const acts = activities(o.activities);
   const lookup = new Map(foods.map(f => [f.id, f]));
   for (const f of foods) checkDensity(labelKcalPerGram(f.energyPerUnit, f.energyUnit), f.name);
@@ -229,8 +236,8 @@ export function parsePlan(value: unknown): Plan {
   const o = record(value, 'plan');
   if (o.schemaVersion === 1) return parsePlan(migrateV1(parsePlanV1(o)));
   if (o.schemaVersion !== 2) throw new PlanError('schemaVersion', 'only versions 1 and 2 are supported');
-  const foods = list(o.foods, 'foods', 1, 100, food); unique(foods, 'foods');
-  const cats = list(o.cats, 'cats', 1, 50, cat); unique(cats, 'cats');
+  const foods = list(o.foods, 'foods', 1, limits.foods, food); unique(foods, 'foods');
+  const cats = list(o.cats, 'cats', 1, limits.cats, cat); unique(cats, 'cats');
   const acts = activities(o.activities);
   const lookup = new Map(foods.map(f => [f.id, f]));
   for (const f of foods) {
@@ -249,4 +256,30 @@ export function parsePlanJSON(json: string): Plan {
   let value: unknown;
   try { value = JSON.parse(json); } catch { throw new PlanError('file', 'invalid JSON'); }
   return parsePlan(value);
+}
+/**
+ * A read plan with each value rounded (like `toFixed`) to what the editors accept: weights 3 decimals, kcal, grams and percentages 2,
+ * food energy 4. The apps apply it when a plan is imported or loaded, so a file value such as 12.345 kcal cannot leave a
+ * field that is invalid until retyped; the engine itself calculates with exact values. Swift: `Plan.roundedToEditorPrecision`.
+ * Activity shares are re-split in hundredths by largest remainder, so they still add up to 100 %. If rounding shares or
+ * analysis percentages would make the plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+ */
+export function roundToEditorPrecision(plan: Plan): Plan {
+  const r = (value: number, decimals: number) => Number(value.toFixed(decimals)) + 0; // + 0: no -0 in the file
+  const n = (value: number | null, decimals: number) => value === null ? null : r(value, decimals);
+  const rounded: Plan = { ...plan,
+    foods: plan.foods.map(f => ({ ...f, energyPerUnit: n(f.energyPerUnit, 4) })),
+    cats: plan.cats.map(c => ({ ...c, weightKg: r(c.weightKg, 3), targetKcal: r(c.targetKcal, 2), extraKcal: r(c.extraKcal, 2),
+      meals: c.meals.map(m => ({ ...m, grams: r(m.grams, 2) })),
+      weightLog: c.weightLog.map(e => ({ ...e, weightKg: r(e.weightKg, 3) })),
+      profile: { ...c.profile, approxAgeYears: n(c.profile.approxAgeYears, 2), idealWeightKg: n(c.profile.idealWeightKg, 3),
+        expectedAdultWeightKg: n(c.profile.expectedAdultWeightKg, 3), verifiedIntakeKcal: n(c.profile.verifiedIntakeKcal, 2),
+        reproduction: { ...c.profile.reproduction, preBreedingWeightKg: n(c.profile.reproduction.preBreedingWeightKg, 3) } } })) };
+  const sharesNeedRounding = plan.activities.some(a => r(a.sharePercent, 2) !== a.sharePercent);
+  const hundredths = sharesNeedRounding ? allocateRounded(10_000, plan.activities) : null;
+  const percentages: Plan = { ...rounded,
+    foods: rounded.foods.map(f => ({ ...f, analysis: f.analysis && { ...f.analysis, protein: r(f.analysis.protein, 2), fat: r(f.analysis.fat, 2),
+      fibre: r(f.analysis.fibre, 2), ash: r(f.analysis.ash, 2), moisture: n(f.analysis.moisture, 2) } })),
+    activities: plan.activities.map((a, i) => hundredths ? { ...a, sharePercent: hundredths[i]! / 100 } : a) };
+  try { return parsePlan(percentages); } catch { return parsePlan(rounded); }
 }

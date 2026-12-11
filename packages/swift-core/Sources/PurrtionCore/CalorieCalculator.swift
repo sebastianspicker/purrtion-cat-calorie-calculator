@@ -3,7 +3,6 @@ import Foundation
 /// Native implementation of the same documented contract as the TypeScript engine (docs/ENGINE.md).
 /// Shared golden fixtures protect the two implementations against numerical drift.
 public enum CalorieCalculator {
-    public static let kilojoulesPerKilocalorie = EnergyModel.Units.kjPerKcal
     /// All internal arithmetic uses kcal and grams, with no intermediate rounding. Analysis-sourced energy uses ME4 (ENGINE.md §4).
     public static func kcalPerGram(_ food: Food) throws -> Double {
         if food.energySource == .analysis, let analysis = food.analysis { return FoodAnalysis.meKcalPer100g(analysis) / 100 }
@@ -11,9 +10,8 @@ public enum CalorieCalculator {
         return FoodAnalysis.labelKcalPerGram(energy, food.energyUnit)
     }
     public static func energyInUnit(_ food: Food, unit: EnergyUnit) throws -> Double {
-        try kcalPerGram(food) * (unit.rawValue.hasSuffix("/kg") ? 1000 : 100) * (unit.rawValue.hasPrefix("kJ") ? kilojoulesPerKilocalorie : 1)
+        try kcalPerGram(food) * FoodAnalysis.unitScale(unit)
     }
-    public static func rer(_ weightKg: Double) throws -> Double { try Estimator.rer(weightKg) }
     public static func allocateRounded(_ totalGrams: Double, activities: [Activity]) throws -> [Int] {
         guard totalGrams.isFinite, totalGrams >= 0, totalGrams <= 1_000_000, !activities.isEmpty,
               activities.allSatisfy({ $0.sharePercent.isFinite && (0...100).contains($0.sharePercent) }),
@@ -26,7 +24,8 @@ public enum CalorieCalculator {
         let remaining = total - portions.reduce(0, +)
         let order = raw.indices.sorted { a, b in
             let first = raw[a] - floor(raw[a]), second = raw[b] - floor(raw[b])
-            return first == second ? a < b : first > second
+            // Fractions equal up to float noise (36.4 vs 9.4 g) tie, so activity order decides as documented.
+            return abs(first - second) <= 1e-9 ? a < b : first > second
         }
         if remaining > 0 { for n in 0..<remaining { portions[order[n % order.count]] += 1 } }
         return portions
@@ -87,10 +86,9 @@ public enum CalorieCalculator {
         return CatResult(id: cat.id, fixedGrams: fixedGrams, fixedKcal: fixedKcal, extraKcal: cat.extraKcal, balanceFoodId: balance.id,
             balanceKcal: balanceKcal, balanceGramsExact: exact, balanceGramsRounded: rounded,
             overBudgetKcal: remaining < -1e-8 ? -remaining : 0, roundedDailyKcal: roundedDailyKcal,
-            rerKcal: try rer(cat.weightKg), warnings: warnings.sorted { $0.rawValue < $1.rawValue },
+            rerKcal: try Estimator.rer(cat.weightKg), warnings: warnings.sorted { $0.rawValue < $1.rawValue },
             activities: plan.activities.enumerated().map { index, a in
-                ActivityPortion(id: a.id, label: a.label, sharePercent: a.sharePercent,
-                                exactGrams: exact * a.sharePercent / 100, roundedGrams: portions[index])
+                ActivityPortion(id: a.id, label: a.label, roundedGrams: portions[index])
             },
             estimate: estimate, trend: try TrendAnalysis.trend(cat, asOf: asOf, estimate: estimate, series: series),
             nutrition: NutritionChecker.check(cat, estimate: estimate, intake: intake, kcal: roundedDailyKcal - cat.extraKcal))

@@ -5,13 +5,13 @@ import { model } from './generated/model.js';
 const t = model.trend;
 
 export interface WeightSeries {
-  entries: WeightEntry[]; latest: WeightEntry | null; window: WeightEntry[];
+  entries: WeightEntry[]; latest: WeightEntry | null;
   spanDays: number; ratePercentPerWeek: number | null; change28dPercent: number | null;
 }
 /** Window, least-squares rate and 28-day change from the entries dated on or before `asOf` (ENGINE.md §6). */
 export function weightSeries(cat: Cat, asOf: string): WeightSeries {
   const entries = weightEntriesAsOf(cat, asOf), latest = entries.at(-1) ?? null;
-  if (!latest) return { entries, latest, window: [], spanDays: 0, ratePercentPerWeek: null, change28dPercent: null };
+  if (!latest) return { entries, latest, spanDays: 0, ratePercentPerWeek: null, change28dPercent: null };
   const window = entries.filter(e => daysBetween(e.date, latest.date) <= t.windowDays);
   const first = window[0]!, spanDays = daysBetween(first.date, latest.date);
   let ratePercentPerWeek: number | null = null, change28dPercent: number | null = null;
@@ -25,7 +25,7 @@ export function weightSeries(cat: Cat, asOf: string): WeightSeries {
   }
   if (window.length >= 2 && spanDays >= t.changeMinSpanDays)
     change28dPercent = (latest.weightKg - first.weightKg) / first.weightKg * 100;
-  return { entries, latest, window, spanDays, ratePercentPerWeek, change28dPercent };
+  return { entries, latest, spanDays, ratePercentPerWeek, change28dPercent };
 }
 /** Trend stops that feed into `estimate.reasons`. */
 export function trendStops(cat: Cat, series: WeightSeries, stage: Stage | null): ReferCode[] {
@@ -57,7 +57,7 @@ function suggest(cat: Cat, asOf: string, estimate: EnergyEstimate, series: Weigh
     ? { action: 'refer', reason: 'at-floor', suggestedKcal: null }
     : { action: 'decrease', reason, suggestedKcal: decrease };
   if (cat.goal === 'loss') {
-    const ibw = estimate.idealWeight?.kg ?? cat.weightKg;
+    const ibw = estimate.idealWeight?.kg ?? cat.weightKg; // unreachable fallback: an adult or senior with status ok always has an ideal weight
     if (series.latest!.weightKg <= ibw)
       return { action: 'switch-to-maintenance', reason: 'ideal-weight-reached', suggestedKcal: maintainStartKcal(cat, ibw, floor).kcal };
     if (rate < t.lossTooFastRate) return { action: 'increase', reason: 'loss-too-fast', suggestedKcal: increase };
@@ -76,6 +76,11 @@ function suggest(cat: Cat, asOf: string, estimate: EnergyEstimate, series: Weigh
   if (rate > t.gainTooFastRate) return reduce('gain-too-fast');
   if (rate <= t.gainStalledRate && series.spanDays >= t.gainStalledMinSpanDays) return { action: 'increase', reason: 'not-gaining', suggestedKcal: increase };
   return { action: 'none', reason: 'on-track', suggestedKcal: null };
+}
+/** The latest weigh-in's date when it is older than the weigh-in cadence: the trend (and a trend referral) then rests on old data. */
+export function staleTrendDate(cat: Cat, asOf: string, trend: Trend): string | null {
+  const latest = weightEntriesAsOf(cat, asOf).at(-1);
+  return latest && daysBetween(latest.date, asOf) > trend.nextWeighInDays ? latest.date : null;
 }
 export function trendFor(cat: Cat, asOf: string, estimate: EnergyEstimate, series: WeightSeries): Trend {
   return {

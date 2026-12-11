@@ -31,6 +31,12 @@ final class PlanFileStoreTests: XCTestCase {
         try store.save(sample)
         XCTAssertEqual(try PlanFileStore.readPlan(at: plan), sample)
     }
+    func testReadPlanRoundsValuesToWhatTheFieldsAccept() throws {
+        var saved = try PlanCodec.sample(); saved.cats[0].extraKcal = 12.3456; saved.cats[0].weightKg = 4.12345
+        try PlanCodec.encode(saved).write(to: plan)
+        let cat = try PlanFileStore.readPlan(at: plan).cats[0]
+        XCTAssertEqual([cat.extraKcal, cat.weightKg], [12.35, 4.123])
+    }
     func testDamagedFileIsNeverOverwrittenBySave() throws {
         try Data("{".utf8).write(to: plan)
         let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
@@ -41,6 +47,16 @@ final class PlanFileStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: plan), Data("{".utf8), "damaged bytes untouched")
         XCTAssertEqual(store.storageIssue, .recovery)
     }
+    func testEditsInRecoveryModeAreReportedAsUnwrittenUntilReplaced() throws {
+        try Data("{".utf8).write(to: plan)
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        XCTAssertFalse(store.editedInRecovery, "nothing edited yet")
+        var edited = store.plan; edited.name = "Edited"
+        try store.save(edited)
+        XCTAssertTrue(store.editedInRecovery, "the quit guard must ask before these edits are lost")
+        try store.replace(edited)
+        XCTAssertFalse(store.editedInRecovery, "written after an explicit replace")
+    }
     func testReplaceBacksUpDamagedDataThenWrites() throws {
         try Data("{".utf8).write(to: plan)
         let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
@@ -48,7 +64,7 @@ final class PlanFileStoreTests: XCTestCase {
         try store.replace(sample)
         XCTAssertFalse(store.recoveryMode); XCTAssertNil(store.storageIssue)
         XCTAssertEqual(try PlanFileStore.readPlan(at: plan), sample)
-        let backups = try files().filter { $0.hasPrefix("plan-backup-") }
+        let backups = try files().filter { $0.hasPrefix("plan-recovery-") }
         XCTAssertEqual(backups.count, 1)
         XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(backups[0])), Data("{".utf8))
     }
@@ -71,8 +87,36 @@ final class PlanFileStoreTests: XCTestCase {
         let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
         try store.save(store.plan)
         for n in 0..<7 { var next = store.plan; next.name = "Plan \(n)"; try store.replace(next) }
-        XCTAssertEqual(try files().filter { $0.hasPrefix("plan-backup-") }.count, PlanFileStore.maximumBackups)
+        let backups = try files().filter { $0.hasPrefix("plan-backup-") }
+        XCTAssertEqual(backups.count, PlanFileStore.maximumBackups)
         XCTAssertEqual(store.plan.name, "Plan 6")
+        // The oldest backups (the sample and "Plan 0") go; the five newest replaced plans stay.
+        let kept = try backups.map { try PlanFileStore.readPlan(at: directory.appendingPathComponent($0)).name }.sorted()
+        XCTAssertEqual(kept, (1...5).map { "Plan \($0)" })
+    }
+    func testReplaceNeverPrunesTheBackupItJustMade() throws {
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        for n in 0..<6 { var next = store.plan; next.name = "Plan \(n)"; try store.replace(next) }
+        // A plan.json restored with an old modification date (Time Machine, cp -p): its copy keeps that date.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: plan.path)
+        var next = store.plan; next.name = "New"; try store.replace(next)
+        let names = try files().filter { $0.hasPrefix("plan-backup-") }.map { try PlanFileStore.readPlan(at: directory.appendingPathComponent($0)).name }
+        XCTAssertTrue(names.contains("Plan 5"), "the replaced file must survive pruning: \(names)")
+    }
+    func testFailedV1CopyKeepsTheV1FileAndReportsIt() throws {
+        let v1 = Data("""
+        {"schemaVersion":1,"name":"Old","foods":[{"id":"dry","name":"Dry","type":"dry","energyPerUnit":380,"energyUnit":"kcal/100g",
+        "energySource":"label","completeness":"complete","note":""}],"cats":[{"id":"c","name":"Cat","weightKg":4,"goal":"maintain",
+        "targetKcal":200,"targetSource":"owner","extraKcal":0,"dryFoodId":"dry","meals":[]}],"activities":[{"id":"a","label":"All","sharePercent":100}]}
+        """.utf8)
+        try v1.write(to: plan)
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        // A read-only folder makes the copy fail (this test's own temporary folder).
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+        try store.save(store.plan)
+        guard case .v1BackupFailed = store.storageIssue else { return XCTFail("expected v1BackupFailed, got \(String(describing: store.storageIssue))") }
+        XCTAssertEqual(try Data(contentsOf: plan), v1, "the v1 file is not overwritten without its copy")
     }
     func testFailedWriteKeepsThePlanAndReportsIt() throws {
         let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
@@ -82,5 +126,74 @@ final class PlanFileStoreTests: XCTestCase {
         try store.save(edited)
         XCTAssertEqual(store.plan.name, "Edited")
         guard case .saveFailed = store.storageIssue else { return XCTFail("expected saveFailed, got \(String(describing: store.storageIssue))") }
+    }
+    func testReplaceBacksUpDamagedDataOutsideThePrunedBackups() throws {
+        try Data("{".utf8).write(to: plan)
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        for n in 0..<7 { var next = store.plan; next.name = "Plan \(n)"; try store.replace(next) }
+        // The copy of the unreadable file may be the only copy of the user's data: later imports must not prune it.
+        let recovery = try files().filter { $0.hasPrefix("plan-recovery-") }
+        XCTAssertEqual(recovery.count, 1)
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(recovery[0])), Data("{".utf8))
+    }
+    func testReplaceAfterAFailedWriteAlsoKeepsThePlanThatOnlyLivedInMemory() throws {
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        try store.save(store.plan)
+        // A directory in place of plan.json makes the write fail: "Edited" lives only in memory.
+        try FileManager.default.removeItem(at: plan)
+        try FileManager.default.createDirectory(at: plan, withIntermediateDirectories: false)
+        var edited = store.plan; edited.name = "Edited"
+        try store.save(edited)
+        guard case .saveFailed = store.storageIssue else { return XCTFail("expected saveFailed") }
+        try FileManager.default.removeItem(at: plan)
+        var other = edited; other.name = "Imported"
+        try store.replace(other)
+        let names = try files().filter { $0.hasPrefix("plan-backup-") }.map { try PlanFileStore.readPlan(at: directory.appendingPathComponent($0)).name }
+        XCTAssertEqual(names, ["Edited"])
+        XCTAssertEqual(try PlanFileStore.readPlan(at: plan).name, "Imported"); XCTAssertNil(store.storageIssue)
+    }
+    func testFailedReplaceBackupWritesNothing() throws {
+        try Data("{".utf8).write(to: plan)
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        // A read-only folder makes the backup copy fail (this test's own temporary folder).
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+        XCTAssertThrowsError(try store.replace(try PlanCodec.sample()))
+        XCTAssertEqual(try Data(contentsOf: plan), Data("{".utf8), "damaged bytes untouched")
+        XCTAssertTrue(store.recoveryMode); XCTAssertEqual(store.storageIssue, .recovery)
+    }
+    func testAnExistingV1BackupGetsATimestampedSibling() throws {
+        let v1 = Data("""
+        {"schemaVersion":1,"name":"Old","foods":[{"id":"dry","name":"Dry","type":"dry","energyPerUnit":380,"energyUnit":"kcal/100g",
+        "energySource":"label","completeness":"complete","note":""}],"cats":[{"id":"c","name":"Cat","weightKg":4,"goal":"maintain",
+        "targetKcal":200,"targetSource":"owner","extraKcal":0,"dryFoodId":"dry","meals":[]}],"activities":[{"id":"a","label":"All","sharePercent":100}]}
+        """.utf8)
+        try v1.write(to: plan)
+        try Data("older copy".utf8).write(to: directory.appendingPathComponent("plan-v1-backup.json"))
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        try store.save(store.plan)
+        XCTAssertNil(store.storageIssue, "a v1 backup from an earlier install must not block every save")
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("plan-v1-backup.json")), Data("older copy".utf8))
+        let copies = try files().filter { $0.hasPrefix("plan-v1-backup-") }
+        XCTAssertEqual(copies.count, 1)
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(copies[0])), v1)
+        XCTAssertEqual(try PlanFileStore.readPlan(at: plan).schemaVersion, 2)
+    }
+    func testBothBackupsOfOneReplaceSurvivePruning() throws {
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        for n in 0..<6 { var next = store.plan; next.name = "Plan \(n)"; try store.replace(next) }
+        // The saved file is old (restored from a backup), then a write fails: replace must keep both the file and the memory copy.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: plan.path)
+        let saved = try Data(contentsOf: plan)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: plan.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        var edited = store.plan; edited.name = "Edited"; try store.save(edited)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plan.path)
+        guard case .saveFailed = store.storageIssue else { return XCTFail("expected saveFailed") }
+        var other = edited; other.name = "Imported"; try store.replace(other)
+        let backups = try files().filter { $0.hasPrefix("plan-backup-") }.map { try Data(contentsOf: directory.appendingPathComponent($0)) }
+        XCTAssertTrue(backups.contains(saved), "the copy of the old file was pruned")
+        XCTAssertTrue(try backups.contains { try PlanCodec.decode($0).name == "Edited" })
     }
 }

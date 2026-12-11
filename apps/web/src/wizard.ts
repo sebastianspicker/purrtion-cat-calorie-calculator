@@ -1,14 +1,16 @@
 import { calculatePlan, defaultProfile, todayLocalISO, daysBetween, birthDateFromAge, energyModel,
   type Cat, type CatIcon, type CatResult, type Goal, type Lifestyle, type MedicalFlag, type Neutered, type Plan, type ReproductionStatus, type Sex, type TargetSource } from '../../../packages/core/src/index.js';
-import { h, fill, button, field, selectField, radioGroup, checkbox, decimal, wholeKcal, errorText, newId, notice, formText } from './dom.js';
+import { h, fill, refill, button, field, selectField, radioGroup, checkbox, decimal, wholeKcal, errorText, newId, notice, formText } from './dom.js';
 import { t, num, type UiKey } from './i18n.js';
 import { avatar, catFace, type Expression } from './mascot.js';
 import { createEstimateView } from './estimate.js';
-import { bcsPicker, iconPicker, lifestyleChoices, medicalChecklist, readMedical, defaultBalanceFood } from './pages/cat.js';
+import { bcsPicker, iconPicker, lifestyleChoices, medicalChecklist, readMedical, defaultBalanceFood, reproductionRelevant } from './pages/cat.js';
 import type { AppContext } from './context.js';
+const limits = energyModel.limits;
+const kcalRange = { min: String(limits.kcalMin), max: String(limits.kcalMax) };
 
 /** Answers collected by the guided setup. Nothing is saved until "Create". */
-interface Answers {
+export interface Answers {
   name: string; icon: CatIcon | null; sex: Sex;
   ageMode: 'birth' | 'approx' | 'unknown'; birthDate: string; years: string; months: string;
   weight: string; neutered: Neutered; lifestyle: '' | Lifestyle; bcs: string;
@@ -34,10 +36,10 @@ function ageMonths(a: Answers, asOf: string): number | null {
   return null;
 }
 const isKitten = (a: Answers, asOf: string) => { const months = ageMonths(a, asOf); return months !== null && months < energyModel.age.kittenMaxMonths; };
-const reproRelevant = (a: Answers) => a.sex !== 'male' && a.neutered !== 'yes';
+const reproRelevant = (a: Answers) => reproductionRelevant(a.sex, a.neutered);
 /** Answers of a skipped step are never used. */
 const reproStatus = (a: Answers): ReproductionStatus => reproRelevant(a) ? a.repro : 'none';
-function allowedGoals(a: Answers, asOf: string): Goal[] {
+export function allowedGoals(a: Answers, asOf: string): Goal[] {
   if (isKitten(a, asOf) || reproStatus(a) !== 'none' || !a.bcs) return ['maintain'];
   const bcs = Number(a.bcs);
   return bcs >= energyModel.bcs.overweightMin ? ['loss', 'maintain'] : bcs === energyModel.bcs.gainOnly ? ['gain', 'maintain'] : ['maintain'];
@@ -99,7 +101,7 @@ export function openWizard(ctx: AppContext): void {
       read: root => {
         a.weight = formText(root, 'wiz-weight');
         const kg = decimal(a.weight, t('profile.weight'), 3);
-        if (kg < 0.1 || kg > 40) throw new Error(t('log.weightRange'));
+        if (kg < limits.weightKgMin || kg > limits.weightKgMax) throw new Error(t('log.weightRange', { min: num(limits.weightKgMin), max: num(limits.weightKgMax) }));
       } },
     { id: 'neutered', title: 'wizard.neutered.title', bubble: 'wizard.neutered.bubble', expression: 'curious',
       skip: x => { const months = ageMonths(x, asOf); return months !== null && months < KITTEN_NEUTER_SKIP_MONTHS && x.neutered === 'unknown'; },
@@ -128,7 +130,7 @@ export function openWizard(ctx: AppContext): void {
       },
       read: root => {
         a.expectedAdult = formText(root, 'wiz-adult');
-        if (a.expectedAdult) { const kg = decimal(a.expectedAdult, t('weights.expectedAdult'), 3); if (kg < 0.1 || kg > 40) throw new Error(t('log.weightRange')); }
+        if (a.expectedAdult) { const kg = decimal(a.expectedAdult, t('weights.expectedAdult'), 3); if (kg < limits.weightKgMin || kg > limits.weightKgMax) throw new Error(t('log.weightRange', { min: num(limits.weightKgMin), max: num(limits.weightKgMax) })); }
         a.repro = (formText(root, 'wiz-repro') || 'none') as ReproductionStatus;
         a.litter = formText(root, 'wiz-litter'); a.week = formText(root, 'wiz-week');
         if (a.repro === 'lactation') {
@@ -162,7 +164,7 @@ export function openWizard(ctx: AppContext): void {
       read: root => {
         a.balanceFoodId = formText(root, 'wiz-balance'); a.mealFoodId = formText(root, 'wiz-meal-food'); a.mealGrams = formText(root, 'wiz-meal-grams');
         if (!a.balanceFoodId) throw new Error(t('meal.noFood'));
-        if (a.mealFoodId) { const g = decimal(a.mealGrams, t('meal.grams'), 2); if (g < 0 || g > 1000) throw new Error(t('wizard.foods.gramsRange')); }
+        if (a.mealFoodId) { const g = decimal(a.mealGrams, t('meal.grams'), 2); if (g < 0 || g > limits.mealGramsMax) throw new Error(t('wizard.foods.gramsRange', { max: String(limits.mealGramsMax) })); }
       } },
     { id: 'summary', title: 'wizard.summary.title', bubble: 'wizard.summary.bubble', expression: 'happy',
       render: () => summary(), read: root => readOutcome(root) },
@@ -196,7 +198,7 @@ export function openWizard(ctx: AppContext): void {
     ? wholeKcal(r.estimate.startKcal) : null;
   function chosenTarget(start: number | null): { kcal: number; source: TargetSource } | null {
     if (a.outcome === 'estimate' && start !== null) return { kcal: start, source: 'provisional' };
-    if (a.outcome === 'own' && a.ownKcal) { const kcal = decimal(a.ownKcal, t('target.kcal'), 2); if (kcal >= 1 && kcal <= 3000) return { kcal, source: a.ownSource }; }
+    if (a.outcome === 'own' && a.ownKcal) { const kcal = decimal(a.ownKcal, t('target.kcal'), 2); if (kcal >= limits.kcalMin && kcal <= limits.kcalMax) return { kcal, source: a.ownSource }; }
     return null;
   }
   function summary(): HTMLElement {
@@ -219,10 +221,10 @@ export function openWizard(ctx: AppContext): void {
       own.hidden = a.outcome !== 'own';
       let target: ReturnType<typeof chosenTarget> = null;
       try { target = chosenTarget(start); } catch { target = null; }
-      if (!target) { fill(portions, h('p', { class: 'caption' }, t('wizard.outcome.needTarget'))); return; }
+      if (!target) { refill(portions, h('p', { class: 'caption' }, t('wizard.outcome.needTarget'))); return; }
       const final = compute(target.kcal, target.source).result;
       const balance = plan.foods.find(f => f.id === a.balanceFoodId)?.name ?? '';
-      fill(portions, h('h3', null, t('portions.title')),
+      refill(portions, h('h3', null, t('portions.title')),
         h('div', { class: 'portion-figure' }, h('span', { class: 'figure-number', 'data-testid': 'wizard-portion' }, String(final.balanceGramsRounded), h('span', { class: 'unit' }, ' g')),
           h('span', { class: 'figure-label' }, t('portions.balanceOf', { food: balance }))),
         final.fixedGrams > 0 ? h('p', { class: 'caption' }, t('wizard.outcome.fixed', { grams: num(final.fixedGrams, 0), kcal: num(final.fixedKcal, 0) })) : null,
@@ -237,9 +239,9 @@ export function openWizard(ctx: AppContext): void {
     a.ownKcal = formText(root, 'wiz-own-kcal'); a.ownSource = formText(root, 'wiz-own-source') as TargetSource;
     const start = usableStart(probe().result);
     if (a.outcome === 'own') {
-      if (!a.ownKcal) throw new Error(t('wizard.outcome.kcalRange'));
+      if (!a.ownKcal) throw new Error(t('wizard.outcome.kcalRange', kcalRange));
       const kcal = decimal(a.ownKcal, t('target.kcal'), 2);
-      if (kcal < 1 || kcal > 3000) throw new Error(t('wizard.outcome.kcalRange'));
+      if (kcal < limits.kcalMin || kcal > limits.kcalMax) throw new Error(t('wizard.outcome.kcalRange', kcalRange));
     } else if (start === null) throw new Error(t('wizard.outcome.ownOnly'));
   }
 
@@ -271,7 +273,6 @@ export function openWizard(ctx: AppContext): void {
     fill(guide, ...(serious ? [] : [catFace({ hat: true, expression: step.expression, size: 76, label: t('wizard.guideName') }),
       h('p', { class: 'bubble' }, h('strong', null, t('wizard.guideName')), ' ', t(step.bubble))]));
     guide.hidden = serious;
-    dialog.classList.toggle('serious', serious);
     title.focus();
   }
   function go(delta: number): void {
@@ -295,7 +296,9 @@ export function openWizard(ctx: AppContext): void {
       const start = usableStart(probe().result);
       const target = chosenTarget(start); if (!target) throw new Error(t('wizard.outcome.needTarget'));
       const cat = buildCat(target.kcal, target.source);
-      const persisted = ctx.store.commit(candidate(cat));
+      // Another tab may have saved while the dialog was open: pick that plan up instead of overwriting it.
+      if (ctx.store.discardEdits()) ctx.render();
+      const persisted = ctx.store.commit({ ...ctx.store.plan, cats: [...ctx.store.plan.cats, cat] });
       document.querySelectorAll<HTMLFormElement>('form[data-dirty]').forEach(f => { f.dataset.dirty = 'false'; });
       close(); if (persisted) ctx.notify(t('wizard.created', { name: cat.name }), 'success'); ctx.navigate({ kind: 'cat', id: cat.id });
     } catch (err) { error.textContent = errorText(err); }

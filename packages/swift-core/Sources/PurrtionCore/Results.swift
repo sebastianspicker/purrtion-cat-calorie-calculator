@@ -1,5 +1,3 @@
-import Foundation
-
 public enum WarningCode: String, Codable, CaseIterable, Sendable {
     case estimatedEnergy = "estimated-energy"
     case provisionalTarget = "provisional-target"
@@ -7,16 +5,15 @@ public enum WarningCode: String, Codable, CaseIterable, Sendable {
     case complementaryBalanceFood = "complementary-balance-food"
     case extrasOverTenPercent = "extras-over-10-percent"
     case overBudget = "over-budget"
-    public func message(locale: String = "en") -> String { Messages.message("warning.\(rawValue)", locale: locale) }
-    public var message: String { message(locale: "en") }
+    public func message(locale: String) -> String { Messages.message("warning.\(rawValue)", locale: locale) }
 }
 public enum EstimateStatus: String, Codable, CaseIterable, Sendable {
     case ok, referenceOnly = "reference-only", needsInput = "needs-input", refer
 }
-public enum Stage: String, Codable, CaseIterable, Sendable {
+public enum Stage: String, Codable, Sendable {
     case neonate, kitten, adult, senior, gestation, lactation, endOfLife = "end-of-life"
 }
-public enum LifeStageLabel: String, Codable, CaseIterable, Sendable {
+public enum LifeStageLabel: String, Codable, Sendable {
     case kitten, youngAdult = "young-adult", matureAdult = "mature-adult", senior
 }
 public enum EquationId: String, Codable, CaseIterable, Sendable {
@@ -41,15 +38,15 @@ public enum NoteCode: String, Codable, CaseIterable, Sendable {
     case preBreedingWeightAssumed = "pre-breeding-weight-assumed", freeChoiceRecommended = "free-choice-recommended"
     case reproductionVet = "reproduction-vet", weaningTransition = "weaning-transition"
 }
-public enum IdealWeightSource: String, Codable, CaseIterable, Sendable { case veterinarian, estimate, bcsEstimate = "bcs-estimate", current }
+public enum IdealWeightSource: String, Codable, Sendable { case veterinarian, estimate, bcsEstimate = "bcs-estimate", current }
 public enum FoodWarningCode: String, Codable, CaseIterable, Sendable {
     case assumedMoisture = "assumed-moisture", atwaterDisagreement = "atwater-disagreement", labelEnergyMismatch = "label-energy-mismatch"
 }
-public enum FoodAnalysisMethod: String, Codable, CaseIterable, Sendable { case fediaf4Step = "fediaf-4-step", fediafFresh = "fediaf-fresh" }
+public enum FoodAnalysisMethod: String, Codable, Sendable { case fediaf4Step = "fediaf-4-step", fediafFresh = "fediaf-fresh" }
 public enum SuggestionAction: String, Codable, CaseIterable, Sendable {
     case switchToMaintenance = "switch-to-maintenance", increase, decrease, hold, none, refer
 }
-public enum SuggestionReason: String, Codable, CaseIterable, Sendable {
+public enum SuggestionReason: String, Codable, Sendable {
     case idealWeightReached = "ideal-weight-reached", lossTooFast = "loss-too-fast", onTrack = "on-track"
     case slowRecheckTwoWeeks = "slow-recheck-2-weeks", plateau, atFloor = "at-floor", gaining, losing, stable
     case idealConditionReached = "ideal-condition-reached", gainTooFast = "gain-too-fast", notGaining = "not-gaining"
@@ -147,8 +144,6 @@ public struct FoodResult: Encodable, Identifiable, Equatable, Sendable {
 public struct ActivityPortion: Encodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let label: String
-    public let sharePercent: Double
-    public let exactGrams: Double
     public let roundedGrams: Int
 }
 public struct CatResult: Encodable, Identifiable, Equatable, Sendable {

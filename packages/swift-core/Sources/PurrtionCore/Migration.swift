@@ -1,5 +1,3 @@
-import Foundation
-
 public enum Migration {
     /// Migrates a v1 plan to v2 (ENGINE.md §9). Allocation results are unchanged.
     public static func migrate(_ plan: PlanV1) -> Plan {

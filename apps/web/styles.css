@@ -56,7 +56,6 @@
     --panel:#272140;
     --panel-soft:#2D2749;
     --line:#443C66;
-    --sakura:#E8779E;
     --sakura-soft:#43284A;
     --sakura-ink:#F7A3C0;
     --matcha-soft:#21402F;
@@ -117,7 +116,7 @@ body {
   font-variant-numeric:tabular-nums;
   overflow-x:hidden;
 }
-h1,h2,h3,.wordmark,.figure-number,.bowl-number,.hero-number { font-family:var(--round); font-variant-numeric:tabular-nums; }
+h1,h2,h3,.wordmark,.figure-number,.bowl-number { font-family:var(--round); font-variant-numeric:tabular-nums; }
 h1 { font-weight:800; }
 h2,h3 { font-weight:800; }
 button,input,select,textarea { font:inherit; color:inherit; }
@@ -255,13 +254,14 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
 .field { display:flex; flex-direction:column; gap:5px; min-width:0; }
 .field-label { font-size:13.5px; font-weight:650; }
 .field small { color:var(--muted); font-size:12.5px; }
-input[type=text],input[type=date],select {
+input[type=text],input[type=date],select,textarea {
   width:100%; min-height:40px; padding:8px 12px;
   border:1.5px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink);
 }
-input:hover,select:hover { border-color:var(--muted); }
-input:focus-visible,select:focus-visible { border-color:var(--focus); }
-input:invalid:not(:placeholder-shown, :focus) { border-color:var(--alert); }
+input:hover,select:hover,textarea:hover { border-color:var(--muted); }
+input:focus-visible,select:focus-visible,textarea:focus-visible { border-color:var(--focus); }
+/* Only after the user has edited the field or tried to save: an empty required field is not an error yet. */
+input:user-invalid:not(:focus) { border-color:var(--alert); }
 .input-unit { display:flex; align-items:center; gap:8px; }
 .input-unit input { flex:1; min-width:0; }
 .input-unit > span { color:var(--muted); font-size:13px; white-space:nowrap; }

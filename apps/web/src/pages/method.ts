@@ -9,7 +9,7 @@ import type { AppContext } from '../context.js';
 type Strength = 'G' | 'M' | 'E' | 'O' | 'X' | 'S';
 function card(title: string, formulas: string[], strength: Strength[], refs: string, text?: string): HTMLElement {
   return h('article', { class: 'method-card sticker' }, h('h3', null, title),
-    h('div', { class: 'formula-stack' }, ...formulas.map(f => tex(f, true))),
+    h('div', { class: 'formula-stack' }, ...formulas.map(f => tex(f))),
     text ? h('p', null, text) : null,
     h('p', { class: 'evidence' }, h('span', { class: 'evidence-label' }, t('method.evidence')), ...strength.map(code => h('abbr', { class: `chip strength strength-${code}`, title: t(`strength.${code}` as UiKey) }, code)),
       h('span', { class: 'refs' }, refs)));
@@ -34,7 +34,7 @@ export function methodPage(ctx: AppContext): HTMLElement {
         card(msg('equation.weight-loss-aaha'), [generic.loss(), generic.lossVerified(), generic.lossRange(), generic.floor()], ['G', 'X'], citation('weight-loss-aaha'), t('method.loss.text')),
         card(msg('equation.adult-gain'), [generic.gain(), generic.gainRange()], ['X'], citation('adult-gain'), t('method.gain.text')),
         card(msg('equation.kitten-nrc'), [generic.kittenNrc(), generic.kittenTransition(), generic.kittenCap()], ['G', 'S', 'X'], citation('kitten-nrc'), t('method.kittenNrc.text')),
-        h('article', { class: 'method-card sticker' }, h('h3', null, msg('equation.kitten-fediaf-band')), tex(generic.kittenBand(), true),
+        h('article', { class: 'method-card sticker' }, h('h3', null, msg('equation.kitten-fediaf-band')), tex(generic.kittenBand()),
           table([t('method.kittenBand.age'), t('method.kittenBand.low'), t('method.kittenBand.high')], bandRows, msg('equation.kitten-fediaf-band')),
           h('p', null, t('method.kittenBand.text')),
           h('p', { class: 'evidence' }, h('span', { class: 'evidence-label' }, t('method.evidence')), h('abbr', { class: 'chip strength strength-G', title: t('strength.G') }, 'G'), h('abbr', { class: 'chip strength strength-X', title: t('strength.X') }, 'X'), h('span', { class: 'refs' }, citation('kitten-fediaf-band')))),
@@ -61,7 +61,7 @@ export function methodPage(ctx: AppContext): HTMLElement {
         unreadable !== null ? button(t('method.exportDamaged'), () => download('purrtion-recovery.json', unreadable, 'application/json')) : null,
         previous !== null ? button(t('method.exportPrevious'), () => download('purrtion-plan-previous.json', previous, 'application/json')) : null,
         button(t('method.reset'), () => {
-          if (confirm(t('method.resetConfirm'))) { ctx.store.commit(ctx.store.sample, true); ctx.render(); }
+          if (confirm(t('method.resetConfirm'))) { if (ctx.store.commit(ctx.store.sample, true)) ctx.notify(t('method.resetDone'), 'success'); ctx.render(); }
         }, 'button danger'))),
     h('section', { class: 'section' }, h('h2', null, t('method.reading')),
       h('p', null, t('method.science')),

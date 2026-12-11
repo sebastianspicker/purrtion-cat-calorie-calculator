@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODE="${1:-run}"
-case "$MODE" in run|--build-only|--verify|--debug|--logs|--telemetry) ;; *) echo "Usage: $0 [--build-only|--verify|--debug|--logs|--telemetry]" >&2; exit 2;; esac
+case "$MODE" in run|--build-only|--verify|--debug|--logs) ;; *) echo "Usage: $0 [--build-only|--verify|--debug|--logs]" >&2; exit 2;; esac
 if [[ "$(uname -s)" != Darwin ]]; then echo "The SwiftUI app requires macOS 14+ and a Swift 6 toolchain. The core can be tested here with swift test." >&2; exit 1; fi
 cd "$ROOT"
 APP_NAME="Purrtion"
@@ -11,14 +11,22 @@ APP="$ROOT/dist/$APP_NAME.app"
 CONTENTS="$APP/Contents"
 CONFIG="${CONFIGURATION:-debug}"
 if [[ "$CONFIG" != debug && "$CONFIG" != release ]]; then echo "CONFIGURATION must be debug or release" >&2; exit 2; fi
-pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 ./script/sync_shared.sh
 swift build -c "$CONFIG" --product "$APP_NAME"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+# Only after a good build: ask a running copy to quit normally, so it can still ask about unsaved edits.
+# If it stays open (the user cancelled that question), stop here instead of killing it.
+if pgrep -x "$APP_NAME" >/dev/null; then
+  /usr/bin/osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+  for _ in $(seq 20); do pgrep -x "$APP_NAME" >/dev/null || break; sleep 0.5; done
+  if pgrep -x "$APP_NAME" >/dev/null; then echo "$APP_NAME is still running (unsaved changes?). Quit it, then run this script again." >&2; exit 1; fi
+fi
 VERSION="$(/usr/bin/plutil -extract version raw -o - "$ROOT/package.json")"
 # Shown in Settings so testers can say which build they used; "-dirty" marks uncommitted edits to tracked files.
 BUILD="$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)"
 if [[ "$BUILD" != unknown && -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then BUILD="$BUILD-dirty"; fi
+# Replaces only the bundle this script builds, in this repository's dist folder (Package.swift marks the repository root).
+if [[ ! -f "$ROOT/Package.swift" || "$APP" != "$ROOT/dist/$APP_NAME.app" ]]; then echo "Refusing to replace $APP" >&2; exit 1; fi
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 cp "$BIN_DIR/$APP_NAME" "$CONTENTS/MacOS/$APP_NAME"
@@ -55,6 +63,6 @@ case "$MODE" in
   --build-only) ;;
   --debug) /usr/bin/lldb -- "$CONTENTS/MacOS/$APP_NAME" ;;
   --verify) /usr/bin/open -n "$APP"; sleep 2; pgrep -x "$APP_NAME" >/dev/null; echo "Purrtion process is running." ;;
-  --logs|--telemetry) /usr/bin/open -n "$APP"; /usr/bin/log stream --info --style compact --predicate "process == \"$APP_NAME\"" ;;
+  --logs) /usr/bin/open -n "$APP"; /usr/bin/log stream --info --style compact --predicate "process == \"$APP_NAME\"" ;;
   run) /usr/bin/open -n "$APP" ;;
 esac

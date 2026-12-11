@@ -66,7 +66,7 @@ struct MethodView: View {
         }
         .background(Theme.paper)
         .confirmationDialog(l.t("method.resetTitle"), isPresented: $showReset, titleVisibility: .visible) {
-            Button(l.t("method.reset"), role: .destructive) { do { try store.reset() } catch { store.errorMessage = error.localizedDescription } }
+            Button(l.t("method.reset"), role: .destructive) { do { try store.reset() } catch { store.errorMessage = l.error(error) } }
             Button(l.t("common.cancel"), role: .cancel) { }
         } message: { Text(l.t("method.resetMessage")) }
     }

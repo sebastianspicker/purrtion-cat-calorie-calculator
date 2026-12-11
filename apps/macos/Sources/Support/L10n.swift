@@ -2,7 +2,7 @@ import SwiftUI
 import PurrtionCore
 
 /// The language setting in the Settings scene, stored under `L10n.storageKey`.
-enum AppLanguage: String, CaseIterable, Sendable { case system, en, de }
+enum AppLanguage: String, Sendable { case system, en, de }
 
 /// UI strings (en/de) and locale-aware formatting. Engine texts always come from `Messages.message`.
 struct L10n: Sendable, Equatable {
@@ -36,20 +36,44 @@ struct L10n: Sendable, Equatable {
     /// Engine text for a namespaced code (warning.*, refer.*, note.*, …).
     func msg(_ key: String) -> String { Messages.message(key, locale: language) }
 
+    // MARK: Validation errors
+    private static let leafLabels = ["name": "field.name", "weightKg": "field.weightKg", "targetKcal": "field.target", "extraKcal": "field.extras",
+        "grams": "field.gramsEaten", "label": "field.mealLabel", "sharePercent": "activities.share", "energyPerUnit": "food.energyValue",
+        "protein": "food.protein", "fat": "food.fat", "fibre": "food.fibre", "ash": "food.ash", "moisture": "food.moisture", "note": "food.note",
+        "idealWeightKg": "field.idealWeight", "expectedAdultWeightKg": "field.expectedAdult", "verifiedIntakeKcal": "field.verifiedIntake",
+        "approxAgeYears": "field.approxAge", "litterSize": "field.litterSize", "lactationWeek": "field.lactationWeek",
+        "preBreedingWeightKg": "field.preBreeding", "bcs": "field.bcs", "activities": "activities.title"]
+    /// The editor label for a validation path such as `cats[0].targetKcal` (without a unit suffix); an unknown path is shown as it is.
+    private func fieldLabel(_ path: String) -> String {
+        if path.hasPrefix("food ") { return String(path.dropFirst(5)) }
+        let leaf = String(path.split(separator: ".").last ?? "").replacingOccurrences(of: "\\[\\d+\\]$", with: "", options: .regularExpression)
+        let key: String? = path.contains("weightLog") ? ["weightKg": "weights.weightKg", "bcs": "weights.bcs"][leaf]
+            : leaf == "name" && path.hasPrefix("foods") ? "food.name" : leaf == "label" && path.hasPrefix("activities") ? "activities.label" : nil
+        guard let key = key ?? Self.leafLabels[leaf] else { return path }
+        return t(key).replacingOccurrences(of: " \\(.*\\)$", with: "", options: .regularExpression)
+    }
+    /// A validation error with the field label and a translated detail; any other error keeps its own description.
+    func error(_ error: Error) -> String {
+        guard let plan = error as? PlanError, let path = plan.path, let code = plan.code else { return error.localizedDescription }
+        return "\(fieldLabel(path)): " + t("plan.\(code)", plan.params.mapValues { num($0, digits: 4) })
+    }
+
     // MARK: Numbers
+    // Halves round away from zero, as on the website (`Intl.NumberFormat`); the format style's default is half-even.
     func num(_ value: Double, digits: Int = 1) -> String {
-        value.formatted(.number.precision(.fractionLength(0...digits)).locale(locale))
+        value.formatted(.number.precision(.fractionLength(0...digits)).rounded(rule: .toNearestOrAwayFromZero).locale(locale))
     }
     func fixed(_ value: Double, _ digits: Int) -> String {
-        value.formatted(.number.precision(.fractionLength(digits)).locale(locale))
+        value.formatted(.number.precision(.fractionLength(digits)).rounded(rule: .toNearestOrAwayFromZero).locale(locale))
     }
     func int(_ value: Double) -> String {
         value.rounded(.toNearestOrAwayFromZero).formatted(.number.precision(.fractionLength(0)).locale(locale))
     }
     func int(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
-    /// Text-field form: no grouping separators, so NumberEntry can parse it back.
+    /// Text-field form: no grouping separators and ASCII digits (also where the region uses other digits), so NumberEntry can parse it back.
     func plain(_ value: Double) -> String {
-        value.formatted(.number.grouping(.never).precision(.fractionLength(0...4)).locale(locale))
+        let text = value.formatted(.number.grouping(.never).precision(.fractionLength(0...4)).locale(Locale(identifier: "en_US_POSIX")))
+        return locale.decimalSeparator == "," ? text.replacingOccurrences(of: ".", with: ",") : text
     }
     func percent(_ value: Double, digits: Int = 1) -> String { "\(num(value, digits: digits)) %" }
     func signedPercent(_ value: Double, digits: Int = 1) -> String {
@@ -59,7 +83,7 @@ struct L10n: Sendable, Equatable {
     }
     func kcalPerDay(_ value: Double) -> String { "\(int(value)) \(t("unit.kcalPerDay"))" }
     func grams(_ value: Double, digits: Int = 1) -> String { "\(num(value, digits: digits)) g" }
-    func kg(_ value: Double, digits: Int = 2) -> String { "\(num(value, digits: digits)) kg" }
+    func kg(_ value: Double) -> String { "\(num(value, digits: 2)) kg" }
 
     // MARK: Dates
     /// A calendar date (YYYY-MM-DD) as a localised medium date.

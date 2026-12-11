@@ -14,10 +14,15 @@ struct CatEditorView: View {
     @State private var tab: Tab = .plan
     @State private var ageMode: AgeMode
     @State private var invalidFields = Set<String>()
+    /// Changes on Discard, so every field is rebuilt from the saved cat (also text that never parsed).
+    @State private var formToken = 0
     @State private var error = ""
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
     @State private var pendingEstimate: EnergyEstimate?
     @State private var pendingSuggestion: Suggestion?
+    /// A weigh-in weight typed on the weights tab but not added yet; Save must not drop it silently.
+    @State private var pendingWeighIn: Double?
     @Environment(\.l10n) private var l
 
     init(store: PlanStore, initial: Cat, onRemoved: @escaping () -> Void) {
@@ -28,8 +33,16 @@ struct CatEditorView: View {
     }
 
     private var asOf: String { store.asOf }
-    /// The draft as it is saved: an approximate age becomes an estimated birth date, so the cat keeps ageing.
-    private var savedDraft: Cat { var cat = draft; cat.profile = cat.profile.approximateAgeAsBirthDate(asOf: asOf); return cat }
+    /// The draft as it is saved: an approximate age becomes an estimated birth date, so the cat keeps ageing;
+    /// reproduction is saved as on the web (status `none` for a male or neutered cat, otherwise only its status's fields),
+    /// and a neuter date only for a cat marked neutered.
+    private var savedDraft: Cat {
+        var cat = draft
+        cat.name = cat.name.trimmed; for i in cat.meals.indices { cat.meals[i].label = cat.meals[i].label.trimmed }
+        cat.profile = cat.profile.approximateAgeAsBirthDate(asOf: asOf); cat.profile.reproduction = cat.profile.savedReproduction
+        if cat.profile.neutered != .yes { cat.profile.neuteredDate = nil }
+        return cat
+    }
     private var candidate: Plan { store.plan.with(savedDraft) }
     /// Saves the draft and shows what was stored (a converted age appears as a birth date).
     private func commit() throws {
@@ -43,9 +56,11 @@ struct CatEditorView: View {
         return store.calculate(candidate)?.cats.first { $0.id == draft.id }
     }
     private var validationError: String? {
-        do { try PlanValidator.validate(candidate); return nil } catch { return error.localizedDescription }
+        do { try PlanValidator.validate(candidate); return nil } catch { return l.error(error) }
     }
-    private var hasChanges: Bool { store.plan.cat(draft.id) != draft }
+    private var hasChanges: Bool { store.plan.cat(draft.id) != draft || pendingWeighIn != nil }
+    /// Saving "approximate" with no age would silently clear a birth date the cat had.
+    private var approxAgeMissing: Bool { ageMode == .approximate && draft.profile.approxAgeYears == nil }
     /// The target counts as the veterinarian's when either the saved cat or the draft says so.
     private var targetIsVeterinarian: Bool { store.plan.cat(draft.id)?.targetSource == .veterinarian || draft.targetSource == .veterinarian }
 
@@ -59,8 +74,9 @@ struct CatEditorView: View {
                 .pickerStyle(.segmented).labelsHidden().padding([.horizontal, .top], 16).padding(.bottom, 4)
                 if tab == .plan {
                     CatProfileForm(draft: $draft, ageMode: $ageMode, invalidFields: $invalidFields, plan: store.plan, asOf: asOf)
+                        .id(formToken)
                 } else {
-                    WeightLogView(cat: $draft, result: preview) { pendingSuggestion = $0 }
+                    WeightLogView(cat: $draft, result: preview, newWeight: $pendingWeighIn) { pendingSuggestion = $0 }
                 }
                 saveBar
             }
@@ -70,9 +86,12 @@ struct CatEditorView: View {
                 .frame(width: 360)
                 .background(Theme.paper)
         }
-        .onChange(of: draft, initial: true) { syncUnsaved() }
+        // A failed save's message must not hide the live validation of later edits (as in FoodEditorView).
+        .onChange(of: draft, initial: true) { error = ""; syncUnsaved() }
         .onChange(of: store.plan) { syncUnsaved() }
-        .onChange(of: invalidFields) { syncUnsaved() }
+        .onChange(of: invalidFields) { error = ""; syncUnsaved() }
+        .onChange(of: ageMode) { error = "" }
+        .onChange(of: pendingWeighIn) { error = ""; syncUnsaved() }
         .onDisappear { store.unsaved.release(draft.id) }
         .confirmationDialog(l.t("confirm.useEstimate.title"), isPresented: Binding(
             get: { pendingEstimate != nil }, set: { if !$0 { pendingEstimate = nil } }), titleVisibility: .visible) {
@@ -97,7 +116,7 @@ struct CatEditorView: View {
         .confirmationDialog(l.t("confirm.removeCat.title", ["name": draft.name]), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(l.t("editor.removeCat"), role: .destructive) {
                 var plan = store.plan; plan.cats.removeAll { $0.id == draft.id }
-                do { try store.save(plan); onRemoved() } catch { self.error = error.localizedDescription }
+                do { try store.save(plan); onRemoved() } catch { self.error = l.error(error) }
             }
             Button(l.t("common.cancel"), role: .cancel) { }
         }
@@ -107,7 +126,9 @@ struct CatEditorView: View {
     private func syncUnsaved() {
         store.unsaved.register(owner: draft.id, hasChanges: hasChanges) {
             guard invalidFields.isEmpty else { error = l.t("entry.invalidNumber"); return false }
-            do { try commit(); return true } catch { self.error = error.localizedDescription; return false }
+            guard !approxAgeMissing else { error = l.t("age.approxMissing"); return false }
+            guard pendingWeighIn == nil else { error = l.t("weights.pending"); return false }
+            do { try commit(); return true } catch { self.error = l.error(error); return false }
         }
     }
 
@@ -138,7 +159,7 @@ struct CatEditorView: View {
         draft.targetSource = .provisional
         if storesEstimatedIdealWeight(e), let ibw = e.idealWeight {
             draft.profile.idealWeightKg = (ibw.kg * 100).rounded() / 100
-            ProfileAdapter.setIdealWeightSource(&draft.profile, .estimate)
+            draft.profile.idealWeightSource = .estimate
         }
         pendingEstimate = nil
     }
@@ -157,27 +178,35 @@ struct CatEditorView: View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
             if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert) }
+            else if approxAgeMissing { Text(l.t("age.approxMissing")).font(.caption).foregroundStyle(Theme.alert) }
+            else if pendingWeighIn != nil { Text(l.t("weights.pending")).font(.caption).foregroundStyle(Theme.alert) }
             else if invalidFields.isEmpty, hasChanges, let message = validationError {
                 Text(message).font(.caption).foregroundStyle(Theme.alert)
             }
             HStack {
                 Button(l.t("editor.save")) {
-                    do { try commit() } catch { self.error = error.localizedDescription }
+                    do { try commit() } catch { self.error = l.error(error) }
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(!invalidFields.isEmpty || !hasChanges)
-                Button(l.t("editor.discard")) {
-                    if let original = store.plan.cat(draft.id) {
-                        draft = original; error = ""
-                        ageMode = original.profile.birthDate != nil ? .birthDate : original.profile.approxAgeYears != nil ? .approximate : .unknown
+                .disabled(!invalidFields.isEmpty || !hasChanges || approxAgeMissing || pendingWeighIn != nil)
+                Button(l.t("editor.discard")) { confirmDiscard = true }
+                .disabled(!hasChanges && invalidFields.isEmpty) // also clears text that does not parse, as on the web
+                // As on the web: one click must not drop the whole draft.
+                .confirmationDialog(l.t("confirm.discard.title"), isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button(l.t("editor.discard"), role: .destructive) {
+                        if let original = store.plan.cat(draft.id) {
+                            draft = original; error = ""; invalidFields = []; pendingWeighIn = nil; formToken += 1
+                            ageMode = original.profile.birthDate != nil ? .birthDate : original.profile.approxAgeYears != nil ? .approximate : .unknown
+                        }
                     }
+                    Button(l.t("common.cancel"), role: .cancel) { }
                 }
-                .disabled(!hasChanges)
                 if hasChanges { Text(l.t("editor.unsaved")).font(.caption).foregroundStyle(Theme.sakuraInk) }
                 Spacer()
                 Button(l.t("editor.removeCat"), role: .destructive) { confirmDelete = true }
                     .disabled(store.plan.cats.count <= 1)
+                    .help(store.plan.cats.count <= 1 ? l.t("cat.keepOne") : "")
             }
         }
         .padding(.horizontal, 16).padding(.bottom, 12)
@@ -228,9 +257,7 @@ struct CatProfileForm: View {
 
     private var profile: Profile { draft.profile }
     private var isKitten: Bool { ((try? Estimator.stageOf(draft, asOf: asOf)) ?? nil) == .kitten }
-    private var reproductionRelevant: Bool {
-        (profile.sex != .male && profile.neutered != .yes) || profile.reproduction.status != .none
-    }
+    private var reproductionRelevant: Bool { profile.reproductionRelevant }
 
     var body: some View {
         Form {
@@ -268,10 +295,10 @@ struct CatProfileForm: View {
             .onChange(of: ageMode) { _, mode in
                 switch mode {
                 case .birthDate:
-                    if draft.profile.birthDate == nil, let years = draft.profile.approxAgeYears {
-                        draft.profile.birthDate = ISODate.adding(days: -Int((years * EnergyModel.Units.daysPerYear).rounded()), to: asOf)
-                    }
-                    draft.profile.approxAgeYears = nil
+                    // The core helper rounds up and ignores ages outside 0–30 years (a huge value would trap in Int()).
+                    draft.profile = draft.profile.approximateAgeAsBirthDate(asOf: asOf)
+                    // An age it did not convert stays under Approximate, where the range error shows, instead of vanishing.
+                    if draft.profile.birthDate == nil, draft.profile.approxAgeYears != nil { ageMode = .approximate }
                 case .approximate: draft.profile.birthDate = nil
                 case .unknown: draft.profile.birthDate = nil; draft.profile.approxAgeYears = nil
                 }
@@ -338,20 +365,20 @@ struct CatProfileForm: View {
                                 key: "ideal", value: $draft.profile.idealWeightKg, invalidFields: $invalidFields, maxDecimals: 3)
                 .onChange(of: draft.profile.idealWeightKg) { _, kg in
                     // Entering an ideal weight by hand means it comes from the veterinarian; clearing it clears the source.
-                    if kg == nil { ProfileAdapter.setIdealWeightSource(&draft.profile, nil) }
-                    else if ProfileAdapter.idealWeightSource(draft.profile) == nil { ProfileAdapter.setIdealWeightSource(&draft.profile, .veterinarian) }
+                    if kg == nil { draft.profile.idealWeightSource = nil }
+                    else if ProfileAdapter.idealWeightSource(draft.profile) == nil { draft.profile.idealWeightSource = .veterinarian }
                 }
             if profile.idealWeightKg != nil {
                 Picker(l.t("field.idealWeightSource"), selection: Binding(
                     get: { ProfileAdapter.idealWeightSource(draft.profile) ?? .veterinarian },
-                    set: { ProfileAdapter.setIdealWeightSource(&draft.profile, $0) })) {
-                    Text(l.t("idealSource.veterinarian")).tag(IdealWeightSourceChoice.veterinarian)
-                    Text(l.t("idealSource.estimate")).tag(IdealWeightSourceChoice.estimate)
+                    set: { draft.profile.idealWeightSource = $0 })) {
+                    Text(l.t("idealSource.veterinarian")).tag(ProfileIdealWeightSource.veterinarian)
+                    Text(l.t("idealSource.estimate")).tag(ProfileIdealWeightSource.estimate)
                 }
                 if ProfileAdapter.idealWeightSource(profile) == .estimate {
                     Button(l.t("field.reestimate")) {
                         draft.profile.idealWeightKg = nil
-                        ProfileAdapter.setIdealWeightSource(&draft.profile, nil)
+                        draft.profile.idealWeightSource = nil
                     }
                 }
             }
@@ -414,7 +441,7 @@ struct CatProfileForm: View {
                     }
                     NumberEntry(label: l.t("field.gramsEaten"), key: row.id, value: meal.grams, invalidFields: $invalidFields)
                     Button(l.t("editor.removeMeal"), role: .destructive) { draft.meals.removeAll { $0.id == row.id } }
-                        .font(.caption)
+                        .font(.caption).accessibilityLabel("\(l.t("editor.removeMeal")) \(row.label)")
                 }
                 .padding(.vertical, 5)
             }
@@ -422,7 +449,7 @@ struct CatProfileForm: View {
                 guard let food = plan.foods.first else { return }
                 draft.meals.append(Meal(id: newId("meal"), label: l.t("editor.newMeal"), foodId: food.id, grams: 0))
             }
-            .disabled(draft.meals.count >= 24)
+            .disabled(draft.meals.count >= EnergyModel.Limits.mealsPerCat)
             Text(l.t("editor.mealsHelp")).font(.caption).foregroundStyle(Theme.muted)
         }
     }

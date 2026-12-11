@@ -1,5 +1,3 @@
-import Foundation
-
 public enum EnergyUnit: String, Codable, CaseIterable, Sendable {
     case kcalPer100g = "kcal/100g", kJPer100g = "kJ/100g", kcalPerKg = "kcal/kg", kJPerKg = "kJ/kg"
 }
@@ -16,7 +14,7 @@ public enum Lifestyle: String, Codable, CaseIterable, Sendable { case sedentary,
 public enum MuscleCondition: String, Codable, CaseIterable, Sendable { case normal, mild, moderate, severe }
 public enum ReproductionStatus: String, Codable, CaseIterable, Sendable { case none, gestation, lactation }
 /// Where a stored ideal weight comes from (ENGINE.md §1, D3).
-public enum ProfileIdealWeightSource: String, Codable, CaseIterable, Sendable { case veterinarian, estimate }
+public enum ProfileIdealWeightSource: String, Codable, Sendable { case veterinarian, estimate }
 public enum MedicalFlag: String, Codable, CaseIterable, Sendable {
     case ckd, diabetes, hyperthyroid, gi, pancreatitis, urinary, cancer, other
     case prescriptionDiet = "prescription-diet"
@@ -124,6 +122,17 @@ public struct Reproduction: Codable, Equatable, Sendable {
         try c.encode(status, forKey: .status); try c.encodeNullable(litterSize, forKey: .litterSize)
         try c.encodeNullable(lactationWeek, forKey: .lactationWeek); try c.encodeNullable(preBreedingWeightKg, forKey: .preBreedingWeightKg)
     }
+    /// Only the fields the status uses, as the web app saves them: a hidden, stale value must not be saved or block saving.
+    public var forStatus: Reproduction {
+        Reproduction(status: status, litterSize: status == .lactation ? litterSize : nil, lactationWeek: status == .lactation ? lactationWeek : nil,
+                     preBreedingWeightKg: status == .gestation ? preBreedingWeightKg : nil)
+    }
+}
+extension Profile {
+    /// Pregnancy and lactation apply only to a cat that is not male and not neutered (web: `reproductionRelevant`).
+    public var reproductionRelevant: Bool { sex != .male && neutered != .yes }
+    /// The reproduction data as saved, as on the web: status `none` when it does not apply, otherwise only the status's own fields.
+    public var savedReproduction: Reproduction { reproductionRelevant ? reproduction.forStatus : Reproduction() }
 }
 public struct Profile: Codable, Equatable, Sendable {
     public var birthDate: String?

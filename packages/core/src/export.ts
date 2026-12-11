@@ -16,10 +16,11 @@ export function planToCSV(input: unknown, options: CalculateOptions): string {
     'Estimate status', 'Estimate start (kcal/day)', 'Estimate range (kcal/day)', 'Warnings']];
   for (const cat of plan.cats) {
     const r = result.cats.find(item => item.id === cat.id)!, e = r.estimate;
-    rows.push([cat.name, cat.weightKg, cat.goal, cat.targetKcal, r.fixedGrams, r.fixedKcal, cat.extraKcal,
+    rows.push([cat.name, cat.weightKg, cat.goal, cat.targetKcal, r.fixedGrams.toFixed(2), r.fixedKcal.toFixed(2), cat.extraKcal,
       plan.foods.find(f => f.id === cat.balanceFoodId)!.name, r.balanceGramsExact.toFixed(4), r.balanceGramsRounded,
       r.roundedDailyKcal.toFixed(2), e.status, e.startKcal === null ? '' : e.startKcal.toFixed(0),
       e.lowKcal === null || e.highKcal === null ? '' : `${e.lowKcal.toFixed(0)}–${e.highKcal.toFixed(0)}`, r.warnings.join('; ')]);
   }
-  return rows.map(row => row.map(csv).join(',')).join('\r\n') + '\r\n';
+  // A UTF-8 byte-order mark, so Excel on Windows reads names with umlauts and the en dash as UTF-8.
+  return '\uFEFF' + rows.map(row => row.map(csv).join(',')).join('\r\n') + '\r\n';
 }

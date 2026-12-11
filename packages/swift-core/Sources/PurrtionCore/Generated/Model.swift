@@ -6,6 +6,18 @@ public enum EnergyModel {
         public static let daysPerYear: Double = 365.25
         public static let daysPerMonth: Double = 30.4375
     }
+    public enum Limits {
+        public static let weightKgMin: Double = 0.1
+        public static let weightKgMax: Double = 40
+        public static let kcalMin: Double = 1
+        public static let kcalMax: Double = 3000
+        public static let mealGramsMax: Double = 1000
+        public static let mealsPerCat: Int = 24
+        public static let weighInsPerCat: Int = 1000
+        public static let foods: Int = 100
+        public static let cats: Int = 50
+        public static let activities: Int = 12
+    }
     public enum Allocation {
         public static let extrasMaxFraction: Double = 0.1
     }

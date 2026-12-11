@@ -1,12 +1,11 @@
 import type { Activity, BalanceByFood, CalculateOptions, Cat, CatResult, Food, EnergyUnit, Plan, PlanResult, WarningCode } from './models.js';
 import { PlanError, parsePlan } from './validation.js';
 import { isISODate } from './dates.js';
-import { analyseFood, labelKcalPerGram, meKcalPer100g } from './food-analysis.js';
+import { analyseFood, labelKcalPerGram, meKcalPer100g, unitScale } from './food-analysis.js';
 import { estimateEnergy, rer, stageOf } from './estimator.js';
 import { trendFor, trendStops, weightSeries } from './trend.js';
 import { checkNutrition, type FoodIntake } from './nutrition.js';
 import { model } from './generated/model.js';
-export const KJ_PER_KCAL = model.units.kjPerKcal;
 /** All internal arithmetic uses kcal and grams, with no intermediate rounding. Analysis-sourced energy uses ME4 (ENGINE.md §4). */
 export function kcalPerGram(food: Pick<Food, 'energyPerUnit' | 'energyUnit'> & Partial<Pick<Food, 'energySource' | 'analysis'>>): number {
   if (food.energySource === 'analysis' && food.analysis) return meKcalPer100g(food.analysis) / 100;
@@ -14,7 +13,7 @@ export function kcalPerGram(food: Pick<Food, 'energyPerUnit' | 'energyUnit'> & P
   return labelKcalPerGram(food.energyPerUnit, food.energyUnit);
 }
 export function energyInUnit(food: Pick<Food, 'energyPerUnit' | 'energyUnit'> & Partial<Pick<Food, 'energySource' | 'analysis'>>, unit: EnergyUnit): number {
-  return kcalPerGram(food) * (unit.endsWith('/kg') ? 1000 : 100) * (unit.startsWith('kJ') ? KJ_PER_KCAL : 1);
+  return kcalPerGram(food) * unitScale(unit);
 }
 /** Largest remainder allocation: rounded activity grams sum exactly to each cat’s rounded ration. */
 export function allocateRounded(totalGrams: number, activities: Activity[]): number[] {
@@ -27,7 +26,8 @@ export function allocateRounded(totalGrams: number, activities: Activity[]): num
   const portions = raw.map(Math.floor);
   const remaining = total - portions.reduce((a, b) => a + b, 0);
   const order = raw.map((value, index) => ({ index, remainder: value - Math.floor(value) }))
-    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+    // Fractions equal up to float noise (36.4 vs 9.4 g) tie, so activity order decides as documented.
+    .sort((a, b) => Math.abs(b.remainder - a.remainder) > 1e-9 ? b.remainder - a.remainder : a.index - b.index);
   for (let n = 0; n < remaining; n++) {
     const item = order[n % order.length];
     if (item) portions[item.index] = (portions[item.index] ?? 0) + 1;
@@ -69,7 +69,7 @@ function calculateCat(cat: Cat, plan: Plan, foods: Map<string, Food>, asOf: stri
   return { id: cat.id, fixedGrams, fixedKcal, extraKcal: cat.extraKcal, balanceFoodId: balance.id, balanceKcal,
     balanceGramsExact, balanceGramsRounded, overBudgetKcal: remaining < -1e-8 ? -remaining : 0, roundedDailyKcal,
     rerKcal: rer(cat.weightKg), warnings: [...warnings].sort(),
-    activities: plan.activities.map((a, i) => ({ ...a, exactGrams: balanceGramsExact * a.sharePercent / 100, roundedGrams: rounded[i] ?? 0 })),
+    activities: plan.activities.map((a, i) => ({ ...a, roundedGrams: rounded[i] ?? 0 })), // ?? only for the type checker: allocateRounded returns one value per activity
     estimate, trend: trendFor(cat, asOf, estimate, series),
     nutrition: checkNutrition(cat, estimate, intake, roundedDailyKcal - cat.extraKcal),
   };

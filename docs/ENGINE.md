@@ -72,7 +72,8 @@ when the owner adds or edits a weight-log entry whose date is on or after the da
 other entry, the UI sets `weightKg` to that entry's `weightKg`. Editing `weightKg` directly does
 not create a log entry. Removing the newest weigh-in makes the newest remaining entry current
 again (its weight, and its BCS when it has one); removing the last entry leaves the current
-weight unchanged. Both apps take these rules from the core
+weight unchanged. Entries dated after today (for example an imported typo) are ignored here,
+as everywhere in the engine. Both apps take these rules from the core
 (`packages/core/src/weight-log.ts`, `WeightLog.swift`).
 
 Profile:
@@ -246,7 +247,7 @@ $$\text{floor} = 0.6 \times \mathrm{RER}(\mathrm{IBW})$$
 - The floor is applied after the maintenance cap and takes precedence if the bounds conflict (for example an unusually high stored IBW). This is an app policy, not a clinically validated maintenance/gain rule.
 - The gain row has no upper cap.
 - Maintain (the goal itself, not a fallback) with effective BCS ≥ 6 adds note `overweight-consider-loss`.
-- A neutered date ≤ 182 days before `asOf` adds note `recently-neutered`, and the trend cadence becomes 14 days.
+- A neutered date ≤ 182 days before `asOf` on a cat with `neutered = yes` adds note `recently-neutered`, and the trend cadence becomes 14 days.
 - `coefficient` is $k$ for `adult-fediaf` and `adult-gain`, $0.8$ for `weight-loss-aaha`.
 - `weightUsedKg` is $W$; for `weight-loss-aaha` it is $\mathrm{IBW}$.
 - `referenceBand` $= [\mathrm{MER}(52, w), \mathrm{MER}(100, w)]$ with $w$ = `weightUsedKg` (explanatory only).
@@ -412,6 +413,10 @@ Trend {
 
 **Window.** Entries dated within 28 days before the latest entry, inclusive. The span is
 $\mathrm{days}(\text{first window entry}, \text{latest})$, at most 28.
+The window is anchored on the latest entry, not on `asOf`, so an old trend (and a trend stop
+such as `rapid-weight-change`) stays in force until the next weigh-in. When the latest entry is
+older than `nextWeighInDays`, `staleTrendDate` returns its date and both apps show
+"Based on weigh-ins up to <date>" next to the trend and the referral; the referral itself stays.
 
 - Rate $r$ (`ratePercentPerWeek`) needs at least 2 entries in the window and a span ≥ 14 days.
   With $x_i$ = days since the first window entry, $y_i$ the weights and $\bar{x}, \bar{y}$ their means:

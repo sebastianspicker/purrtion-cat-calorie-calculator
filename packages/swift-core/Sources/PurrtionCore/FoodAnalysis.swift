@@ -1,12 +1,11 @@
-import Foundation
-
 /// Food analysis (ENGINE.md §4). Constants come from `EnergyModel.Food`.
 public enum FoodAnalysis {
     private typealias F = EnergyModel.Food
-    /// v1 label conversion: per-100 g ÷ 100, per-kg ÷ 1000, kJ additionally ÷ 4.184.
-    public static func labelKcalPerGram(_ energyPerUnit: Double, _ unit: EnergyUnit) -> Double {
-        energyPerUnit / (unit.rawValue.hasSuffix("/kg") ? 1000 : 100) / (unit.rawValue.hasPrefix("kJ") ? EnergyModel.Units.kjPerKcal : 1)
+    /// The value of 1 kcal/g in `unit`: per-100 g × 100, per-kg × 1000, kJ additionally × 4.184.
+    public static func unitScale(_ unit: EnergyUnit) -> Double {
+        (unit.rawValue.hasSuffix("/kg") ? 1000 : 100) * (unit.rawValue.hasPrefix("kJ") ? EnergyModel.Units.kjPerKcal : 1)
     }
+    public static func labelKcalPerGram(_ energyPerUnit: Double, _ unit: EnergyUnit) -> Double { energyPerUnit / unitScale(unit) }
     public static func moistureUsed(_ a: Analysis) -> Double { a.moisture ?? F.assumedDryMoisture }
     public static func nfe(_ a: Analysis) -> Double { max(0, 100 - moistureUsed(a) - a.protein - a.fat - a.fibre - a.ash) }
     /// ME4 in kcal/100 g as fed: FEDIAF/NRC 4-step for prepared foods, the fresh-food equation otherwise.

@@ -13,17 +13,23 @@ struct FoodEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l
 
-    init(store: PlanStore, initial: Food) { self.store = store; _draft = State(initialValue: initial) }
+    /// The food as opened: for a new food, its unsaved starting values.
+    private let initial: Food
+    /// As a cat editor: Quit and window close ask before this sheet's edits are lost.
+    private static let owner = "sheet.food"
+
+    init(store: PlanStore, initial: Food) { self.store = store; self.initial = initial; _draft = State(initialValue: initial) }
     private var existing: Bool { store.plan.foods.contains { $0.id == draft.id } }
     private var inUse: Bool { store.plan.cats.contains { $0.balanceFoodId == draft.id || $0.meals.contains { $0.foodId == draft.id } } }
     private var candidate: Plan {
-        var plan = store.plan
-        if let index = plan.foods.firstIndex(where: { $0.id == draft.id }) { plan.foods[index] = draft } else { plan.foods.append(draft) }
+        var plan = store.plan, food = draft
+        food.name = food.name.trimmed; food.note = food.note.trimmed
+        if let index = plan.foods.firstIndex(where: { $0.id == draft.id }) { plan.foods[index] = food } else { plan.foods.append(food) }
         return plan
     }
     private var validationError: String? {
         guard invalidFields.isEmpty else { return nil }
-        do { try PlanValidator.validate(candidate); return nil } catch { return error.localizedDescription }
+        do { try PlanValidator.validate(candidate); return nil } catch { return l.error(error) }
     }
 
     var body: some View {
@@ -42,10 +48,13 @@ struct FoodEditorView: View {
                 .background(Theme.paper)
         }
         .frame(height: 680)
+        .onChange(of: draft, initial: true) { syncUnsaved() }
+        .onChange(of: invalidFields) { syncUnsaved() }
+        .onDisappear { store.unsaved.release(Self.owner) }
         .confirmationDialog(l.t("food.deleteTitle"), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(l.t("food.delete"), role: .destructive) {
                 var plan = store.plan; plan.foods.removeAll { $0.id == draft.id }
-                do { try store.save(plan); dismiss() } catch { self.error = error.localizedDescription }
+                do { try store.save(plan); dismiss() } catch { self.error = l.error(error) }
             }
             Button(l.t("common.cancel"), role: .cancel) { }
         }
@@ -82,8 +91,8 @@ struct FoodEditorView: View {
                 }
                 Text(l.t("food.computedHelp")).font(.caption).foregroundStyle(Theme.muted)
             } else {
-                NumberEntry(label: l.t("food.energyValue"), key: "energy", value: Binding(
-                    get: { draft.energyPerUnit ?? 0 }, set: { draft.energyPerUnit = $0 }), invalidFields: $invalidFields, maxDecimals: 4)
+                // Empty while there is no value (e.g. after switching from an incomplete analysis), matching the "enter the energy" message.
+                OptionalNumberEntry(label: l.t("food.energyValue"), key: "energy", value: $draft.energyPerUnit, invalidFields: $invalidFields, maxDecimals: 4)
                 Text(l.t("food.unitHelp")).font(.caption).foregroundStyle(Theme.muted)
             }
         }
@@ -116,11 +125,12 @@ struct FoodEditorView: View {
     private var actions: some View {
         Section {
             if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert) }
-            else if let message = validationError { Text(message).font(.caption).foregroundStyle(Theme.alert) }
+            // The translated moisture hint above already says this; the validator's text would repeat it in English.
+            else if let message = validationError, draft.type == .dry || draft.analysis == nil || draft.analysis?.moisture != nil {
+                Text(message).font(.caption).foregroundStyle(Theme.alert)
+            }
             HStack {
-                Button(existing ? l.t("food.save") : l.t("food.create")) {
-                    do { try store.save(candidate); dismiss() } catch { self.error = error.localizedDescription }
-                }
+                Button(existing ? l.t("food.save") : l.t("food.create")) { if save() { dismiss() } }
                 .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
                 .disabled(!invalidFields.isEmpty || validationError != nil)
                 Button(l.t("common.cancel")) { dismiss() }
@@ -133,6 +143,14 @@ struct FoodEditorView: View {
         }
     }
 
+    private func save() -> Bool {
+        guard invalidFields.isEmpty else { error = l.t("entry.invalidNumber"); return false }
+        do { try store.save(candidate); return true } catch { self.error = l.error(error); return false }
+    }
+    private func syncUnsaved() {
+        store.unsaved.register(owner: Self.owner, hasChanges: draft != (store.plan.foods.first { $0.id == draft.id } ?? initial)) { save() }
+    }
+
     // MARK: Bindings
 
     private func constituent(_ keyPath: WritableKeyPath<Analysis, Double>) -> Binding<Double> {
@@ -140,10 +158,7 @@ struct FoodEditorView: View {
     }
     /// Changing the unit converts the stored number so the energy density is preserved.
     private func setUnit(_ unit: EnergyUnit) {
-        func convert(_ value: Double) -> Double {
-            FoodAnalysis.labelKcalPerGram(value, draft.energyUnit) * (unit.rawValue.hasSuffix("/kg") ? 1000 : 100)
-                * (unit.rawValue.hasPrefix("kJ") ? EnergyModel.Units.kjPerKcal : 1)
-        }
+        func convert(_ value: Double) -> Double { FoodAnalysis.labelKcalPerGram(value, draft.energyUnit) * FoodAnalysis.unitScale(unit) }
         if let value = draft.energyPerUnit, draft.energySource != .analysis { draft.energyPerUnit = convert(value) }
         labelEnergy = labelEnergy.map(convert)
         draft.energyUnit = unit
@@ -178,8 +193,8 @@ struct FoodAnalysisPanel: View {
                     }
                 }
             }
-            if let a = food.analysis, let r = analysed(food) {
-                results(a, r)
+            if food.analysis != nil, let r = analysed(food) {
+                results(r)
             } else if food.analysis != nil {
                 Text(l.t("food.analysisIncomplete")).foregroundStyle(Theme.muted)
             } else {
@@ -197,7 +212,7 @@ struct FoodAnalysisPanel: View {
         return r
     }
 
-    @ViewBuilder private func results(_ a: Analysis, _ r: FoodAnalysisResult) -> some View {
+    @ViewBuilder private func results(_ r: FoodAnalysisResult) -> some View {
         EquationChips(equation: r.method.rawValue)
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
             row(l.t("food.me4"), "\(l.num(r.meKcalPer100g)) kcal/100 g")

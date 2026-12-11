@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parsePlan, parsePlanJSON, migrateV1, defaultProfile, calculatePlan, planToJSON, MAX_IMPORT_BYTES, PlanError } from '../../../dist/web/packages/core/src/index.js';
+import { parsePlan, parsePlanJSON, migrateV1, defaultProfile, calculatePlan, planToJSON, MAX_IMPORT_BYTES, PlanError, energyModel } from '../../../dist/web/packages/core/src/index.js';
 const seed = JSON.parse(readFileSync(new URL('../../../shared/default-plan.json', import.meta.url), 'utf8'));
 const v1 = JSON.parse(readFileSync(new URL('./fixtures/golden-cases-v1.json', import.meta.url), 'utf8'))[0].plan;
 const clone = () => structuredClone(seed);
@@ -131,6 +131,10 @@ for (const [field, set] of textFields) for (const ch of forbiddenSingle)
 test('v2 rejects forbidden characters in ids', () => {
   const p = clone(); p.cats[0].id = 'cat\u202E1'; assert.throws(() => parsePlan(p), PlanError);
   const q = clone(); q.foods[0].id = 'food\n'; assert.throws(() => parsePlan(q), PlanError);
+  // Printable text that is still not an id: ids end up in DOM attributes, selectors and file names.
+  for (const id of ['a b', '../x', '-x', '_x', 'a"b', 'a/b', 'é', 'a.b']) {
+    const r = clone(); r.cats[0].id = id; assert.throws(() => parsePlan(r), /cats\[0\]\.id: use letters/, id);
+  }
 });
 test('v2 note: tab and line feed are allowed, other controls and bidi characters are not', () => {
   const p = clone(); p.foods[0].note = 'Line one\n\tindented line two'; assert.equal(parsePlan(p).foods[0].note, 'Line one\n\tindented line two');
@@ -154,4 +158,19 @@ test('a saved plan over the old 1 MiB limit (10 cats with 1000 weigh-ins each) l
   assert.ok(json.length > 1_048_576, 'the fixture must exceed the old limit');
   assert.equal(parsePlanJSON(json).cats[9].weightLog.length, 1000);
   assert.throws(() => parsePlanJSON(' '.repeat(MAX_IMPORT_BYTES + 1)), /10 MiB/);
+});
+test('plan.schema.json bounds equal the shared limits', () => {
+  const schema = JSON.parse(readFileSync(new URL('../../../shared/plan.schema.json', import.meta.url), 'utf8'));
+  const { limits: L } = energyModel, d = schema.$defs, p = schema.properties;
+  const bounded = (field) => field.oneOf?.[0] ?? field; // nullable fields wrap the bounds in oneOf[0]
+  const weight = (field) => { const f = bounded(field); assert.deepEqual([f.minimum, f.maximum], [L.weightKgMin, L.weightKgMax]); };
+  const kcal = (field, min) => { const f = bounded(field); assert.deepEqual([f.minimum, f.maximum], [min, L.kcalMax]); };
+  weight(d.cat.properties.weightKg); weight(d.weightEntry.properties.weightKg);
+  for (const k of ['idealWeightKg', 'expectedAdultWeightKg']) weight(d.profile.properties[k]);
+  weight(d.reproduction.properties.preBreedingWeightKg);
+  kcal(d.cat.properties.targetKcal, L.kcalMin); kcal(d.cat.properties.extraKcal, 0); kcal(d.profile.properties.verifiedIntakeKcal, L.kcalMin);
+  assert.equal(d.meal.properties.grams.maximum, L.mealGramsMax);
+  assert.equal(d.cat.properties.meals.maxItems, L.mealsPerCat);
+  assert.equal(d.cat.properties.weightLog.maxItems, L.weighInsPerCat);
+  for (const k of ['foods', 'cats', 'activities']) assert.equal(p[k].maxItems, L[k]);
 });

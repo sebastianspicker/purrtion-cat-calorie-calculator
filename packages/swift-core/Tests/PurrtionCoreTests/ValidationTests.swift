@@ -240,6 +240,12 @@ final class ValidationTests: XCTestCase {
             XCTAssertThrowsError(try PlanCodec.decode(data(path, value)), label)
         }
         rejects(["cats", 0, "id"], "abc\n", "id with trailing newline")
+        // Printable text that is still not an id: ids end up in file names and UI state.
+        for id in ["a b", "../x", "-x", "_x", "a\"b", "a/b", "é", "a.b"] {
+            XCTAssertThrowsError(try PlanCodec.decode(data(["cats", 0, "id"], id)), id) {
+                XCTAssertTrue(($0 as? PlanError)?.message.contains("use letters") == true, "\(id): \($0)")
+            }
+        }
         rejects(["name"], "\u{FEFF}", "BOM-only name is blank")
         rejects(["name"], " \u{00A0}\u{2028}\u{3000}", "JS whitespace-only name is blank")
         XCTAssertNoThrow(try PlanCodec.decode(data(["name"], "\u{200B}")), "U+200B is not blank")
@@ -256,6 +262,38 @@ final class ValidationTests: XCTestCase {
     }
     func testAPlanWithMissingKeysAndUnknownFieldsBehaves() throws {
         XCTAssertNoThrow(try PlanCodec.decode(data(["extra"], "ignored")))
-        XCTAssertThrowsError(try PlanCodec.decode(data(["cats", 0, "targetKcal"], nil)))
+        XCTAssertThrowsError(try PlanCodec.decode(data(["cats", 0, "targetKcal"], nil))) {
+            XCTAssertEqual(($0 as? PlanError)?.message, "cats[0].targetKcal: invalid or missing value", "the missing key is named")
+        }
+        XCTAssertThrowsError(try PlanCodec.decode(data(["cats", 0, "weightKg"], "4"))) {
+            XCTAssertEqual(($0 as? PlanError)?.message, "cats[0].weightKg: invalid or missing value")
+        }
+    }
+    func testRangeErrorCarriesACodeAndTheLimits() throws {
+        var plan = try PlanCodec.sample(); plan.cats[0].targetKcal = 5000
+        XCTAssertThrowsError(try PlanValidator.validate(plan)) {
+            let error = $0 as? PlanError
+            XCTAssertEqual(error?.path, "cats[0].targetKcal"); XCTAssertEqual(error?.code, "number")
+            XCTAssertEqual(error?.params, ["min": EnergyModel.Limits.kcalMin, "max": EnergyModel.Limits.kcalMax])
+            XCTAssertTrue(error?.message.hasPrefix("cats[0].targetKcal: expected a finite number") == true)
+        }
+    }
+    func testReproductionKeepsOnlyTheFieldsOfItsStatus() {
+        let all = Reproduction(status: .none, litterSize: 5, lactationWeek: 3, preBreedingWeightKg: 100)
+        XCTAssertEqual(all.forStatus, Reproduction())
+        var r = all; r.status = .gestation
+        XCTAssertEqual(r.forStatus, Reproduction(status: .gestation, preBreedingWeightKg: 100))
+        r.status = .lactation
+        XCTAssertEqual(r.forStatus, Reproduction(status: .lactation, litterSize: 5, lactationWeek: 3))
+    }
+    func testReproductionAppliesOnlyToCatsThatAreNotMaleOrNeutered() throws {
+        var p = try PlanCodec.sample().cats[0].profile
+        p.reproduction = Reproduction(status: .gestation, preBreedingWeightKg: 4)
+        p.sex = .female; p.neutered = .no
+        XCTAssertEqual(p.savedReproduction, Reproduction(status: .gestation, preBreedingWeightKg: 4))
+        p.neutered = .yes
+        XCTAssertEqual(p.savedReproduction, Reproduction())
+        p.neutered = .unknown; p.sex = .male
+        XCTAssertEqual(p.savedReproduction, Reproduction())
     }
 }

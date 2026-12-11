@@ -4,24 +4,24 @@ import PurrtionCore
 
 enum ExportKind { case json, csv }
 
-/// Lets the sidebar ask an open editor whether it has unsaved edits and have it save them.
-/// Deliberately not observable: it is read only at the moment the selection changes.
+/// Lets the sidebar, window close and quit ask the open editors whether they have unsaved edits and have them save them:
+/// the selected cat's editor and, above it, a Food or Activities sheet.
+/// Deliberately not observable: it is read only at the moment the selection changes or the app quits.
 @MainActor
 final class UnsavedChanges {
-    private(set) var hasChanges = false
-    private var owner: String?
-    private var saveAction: (() -> Bool)?
+    private struct Editor { let owner: String; var hasChanges: Bool; var save: () -> Bool }
+    private var editors: [Editor] = []
+    var hasChanges: Bool { editors.contains { $0.hasChanges } }
     func register(owner: String, hasChanges: Bool, save: @escaping () -> Bool) {
-        self.owner = owner; self.hasChanges = hasChanges; saveAction = save
+        let editor = Editor(owner: owner, hasChanges: hasChanges, save: save)
+        if let i = editors.firstIndex(where: { $0.owner == owner }) { editors[i] = editor } else { editors.append(editor) }
     }
-    /// Called when an editor goes away; ignored if another editor has registered since.
-    func release(_ owner: String) {
-        guard self.owner == owner else { return }
-        self.owner = nil; hasChanges = false; saveAction = nil
-    }
-    func discard() { hasChanges = false }
-    /// Saves the open editor's draft; true when nothing is left unsaved.
-    func save() -> Bool { saveAction?() ?? true }
+    /// Called when an editor goes away; leaves the other editors' edits alone.
+    func release(_ owner: String) { editors.removeAll { $0.owner == owner } }
+    func discard() { for i in editors.indices { editors[i].hasChanges = false } }
+    /// Saves the open editors' drafts, the topmost (a sheet) first; true when nothing is left unsaved. An editor without
+    /// changes is not asked (its save would refuse over an invalid field whose text never reached the draft).
+    func save() -> Bool { editors.reversed().allSatisfy { !$0.hasChanges || $0.save() } }
 }
 
 @MainActor
@@ -36,6 +36,7 @@ final class PlanStore {
     private(set) var loadToken = 0
     private(set) var recoveryMode: Bool
     private(set) var storageIssue: StorageIssue?
+    var editedInRecovery: Bool { files.editedInRecovery }
     var errorMessage: String?
     var showImport = false
     var showExport = false
