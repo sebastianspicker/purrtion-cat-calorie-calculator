@@ -1,2 +1,2 @@
 # Optional browser verification only; not an application dependency.
-playwright==1.65.2
+playwright==1.65.3
