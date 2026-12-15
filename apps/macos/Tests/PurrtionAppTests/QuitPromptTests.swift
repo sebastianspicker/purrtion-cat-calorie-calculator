@@ -83,6 +83,26 @@ final class QuitPromptTests: XCTestCase {
     }
 
     @MainActor
+    func testACreationSheetNeverStandsInTheWayOfSavingTheEditorsBeneathIt() {
+        // Recovery-mode export and the retry of a failed write need the editors' drafts in the plan; the sheet's answers are not part of it.
+        let unsaved = UnsavedChanges()
+        var saved: [String] = []
+        unsaved.register(owner: "cat", hasChanges: true) { saved.append("cat"); return true }
+        unsaved.registerCreationSheet(owner: "sheet.wizard", hasChanges: true)
+        XCTAssertTrue(unsaved.hasUnfinishedSheet)
+        XCTAssertTrue(unsaved.saveEditors(), "the cat editor is saved although the wizard is open")
+        XCTAssertEqual(saved, ["cat"])
+        XCTAssertFalse(unsaved.save(), "but the app stays open: the wizard's answers are not a cat yet")
+        XCTAssertEqual(saved, ["cat", "cat"], "Save in the prompt still saves the editor beneath the sheet")
+        unsaved.release("sheet.wizard")
+        XCTAssertFalse(unsaved.hasUnfinishedSheet); XCTAssertTrue(unsaved.save())
+        // An editor that cannot save still stops both.
+        unsaved.register(owner: "cat", hasChanges: true) { false }
+        unsaved.registerCreationSheet(owner: "sheet.quickAdd", hasChanges: false)
+        XCTAssertFalse(unsaved.saveEditors()); XCTAssertFalse(unsaved.save()); XCTAssertFalse(unsaved.hasUnfinishedSheet)
+    }
+
+    @MainActor
     func testAnEditorWithoutChangesDoesNotBlockSaving() {
         // An invalid field with no changes (its text never reached the draft) must not stop the retry of a failed write.
         let unsaved = UnsavedChanges()

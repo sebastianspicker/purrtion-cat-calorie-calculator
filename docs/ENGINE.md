@@ -267,8 +267,8 @@ and no goal adjustment (no loss, gain, `loss-not-indicated` or `gain-not-indicat
 `overweight-consider-loss` is not added). Notes: `medical-vet-plan`, plus
 `diabetes-low-carb-info` if diabetic. Floor, `idealWeight` and `referenceBand` as for adults.
 This paragraph is for the stages adult and senior. A chronic flag on a kitten, a pregnant or a
-nursing cat keeps that stage's own equation below; the status becomes reference-only and
-`medical-vet-plan` is added to that stage's notes.
+nursing cat keeps that stage's own equation below; the status becomes reference-only, and
+`medical-vet-plan` (plus `diabetes-low-carb-info` if diabetic) is added to that stage's notes.
 
 **Kitten, status ok (D4).**
 
@@ -431,8 +431,10 @@ older than `nextWeighInDays`, `staleTrendDate` returns its date and both apps sh
 Limits on $c_{28}$ (the stops and the maintain rows below) are compared with a tolerance of
 $10^{-9}$ percentage points: weights of 6.0 and 5.7 kg differ by exactly 5 %, but the division
 gives 4.9999999999999964, and the same percentage must give the same result at every weight.
-For $r$ the weights are taken relative to the first entry in the window before the sums, so a
-flat series gives exactly $r = 0$.
+In the sums for $r$ the weights are taken relative to the first entry in the window, so a flat
+series gives exactly $r = 0$; $\bar{y}$ in the factor $7/\bar{y}$ stays the mean weight of the
+window. The gain row "$r \le 0$" uses the same tolerance, because a series that rises and falls
+back to its start has a slope of 0 on paper and of about $10^{-15}$ in floating point.
 
 **Trend stops** (feed into `estimate.reasons`). `rapid-weight-change` is not evaluated for the
 stages kitten, gestation and lactation (weight changes there by design). A missing $r$ or

@@ -89,6 +89,7 @@ public final class PlanFileStore {
                 let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
                 let backup = directory.appendingPathComponent("plan-backup-\(stamp)-external.json")
                 try FileManager.default.copyItem(at: storageURL, to: backup)
+                knownModificationDate = onDisk // kept once: if the write below fails, a later save must not copy the same file again
                 pruneBackups(keeping: [backup])
             }
             try PlanCodec.encode(plan).write(to: storageURL, options: .atomic)

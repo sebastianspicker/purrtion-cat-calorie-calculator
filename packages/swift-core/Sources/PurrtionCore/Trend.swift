@@ -2,7 +2,8 @@
 public enum TrendAnalysis {
     private typealias T = EnergyModel.Trend
     /// Weights of 6.0 and 5.7 kg differ by exactly 5 %, but the division gives 4.9999999999999964. Limits on the 28-day change
-    /// therefore allow for that rounding, so the same percentage gives the same result at every weight (ENGINE.md §6).
+    /// (and the "not gaining" limit of 0 on the rate) therefore allow for that rounding, so the same percentage gives the same
+    /// result at every weight (ENGINE.md §6).
     private static let changeTolerance = 1e-9
     private static func atLeast(_ change: Double, _ limit: Double) -> Bool { change >= limit - changeTolerance }
     private static func atMost(_ change: Double, _ limit: Double) -> Bool { change <= limit + changeTolerance }
@@ -90,7 +91,8 @@ public enum TrendAnalysis {
                 return Suggestion(action: .switchToMaintenance, reason: .idealConditionReached, suggestedKcal: nil)
             }
             if rate > T.gainTooFastRate { return reduce(.gainTooFast) }
-            if rate <= T.gainStalledRate && series.spanDays >= T.gainStalledMinSpanDays {
+            // A series that rises and falls back has a slope of exactly 0 on paper and of 1e-15 in floating point: same allowance as for the change.
+            if atMost(rate, T.gainStalledRate) && series.spanDays >= T.gainStalledMinSpanDays {
                 return Suggestion(action: .increase, reason: .notGaining, suggestedKcal: increase)
             }
             return Suggestion(action: .none, reason: .onTrack, suggestedKcal: nil)

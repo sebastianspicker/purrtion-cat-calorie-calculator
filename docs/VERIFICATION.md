@@ -206,3 +206,74 @@ parsed trigger/job guards, source-archive regression, README links and default
 ignore checks pass. No push, hosted workflow run, deployment or veterinary
 validation was performed. GitHub security alerts were disabled/unavailable at
 the inventory snapshot, so their unavailable result is not a clean scan.
+
+## Audit and fixes — 2026-12-15
+
+Scope: an audit of the whole repository in ten read-only slices (TypeScript engine against
+ENGINE.md, Swift/TypeScript parity, schema and validators, web state, web presentation, Mac
+lifecycle, Mac views, tests, build and CI, documentation), the fixes for its findings on branch
+`audit/2026-12-15`, and four review passes over those fixes. Base: `ae8cf7e`.
+
+### State of the GitHub workflows before this work
+
+- `ci.yml` ("Check scaffold") had run 16 times and never passed as a whole. In October the web
+  job passed, including the smoke test in Chromium, WebKit and Firefox (run 39149846526,
+  2026-10-18), and the macOS job failed on a Swift 6.1 type-check. From 2026-11-03 the macOS job
+  passed and the web job failed in the smoke test: it looked for a "Use N kcal/day as target"
+  button with a number it computed itself, and commit `649c1ac` (2026-11-02) had changed how the
+  button rounds. Because the three engines ran one after another in one job, nothing after that
+  step ran in any engine from then on.
+- `pages.yml` last deployed on 2026-10-18 from `a6f9a86`. It ran `npm run check` only.
+- CI never runs on a push to `main`, so `ae8cf7e` has not been built on a GitHub runner.
+
+### Executed on the final state of the branch
+
+| Check | Result |
+| --- | --- |
+| `npm run check` | exit 0: drift checks, strict type-check, build, 450 Node tests |
+| `swift test --disable-sandbox --build-system native` | exit 0: 129 XCTest methods (core and app helper tests), including the 117 golden cases |
+| `CONFIGURATION=release ./script/build_and_run.sh --build-only` with `SWIFT_BUILD_FLAGS="--disable-sandbox --build-system native"` | exit 0: release app staged, ad-hoc signed, sample plan found in the bundle, `codesign --verify --deep --strict` passed; run for a fresh bundle and for replacing an existing one |
+| `python3 tests/test_source_archive.py` | exit 0 |
+| `python3 -m py_compile tests/browser_smoke.py` | exit 0 |
+
+The Swift flags are needed inside the sandbox this work ran in; they select SwiftPM's older build
+system. The staging script was **not** run with the toolchain's default build system (Swift
+Build), which lays the resource bundle out differently. The script accepts both layouts, and a
+hand-made copy of the app with the other layout passed the same `codesign` check, but the
+default path as a whole is unverified.
+
+Reproduced before fixing, with the built engine: a 28-day change of exactly 5 % missed the
+rapid-change referral at some weights (6.0 → 5.7 kg computes as −4.9999999999999964); a flat
+series of three weigh-ins gave a rate of 7e-31 instead of 0; the example household showed a stale
+trend from 2026-10-24 on; a file marking a neutered male as pregnant gave 475 kcal/day instead
+of 145; importing the same file twice replaced the kept previous plan. Each has a test in both
+engines or in the web store tests.
+
+The example household, recomputed on 2026-10-09 with the built engine, matches every figure in
+the README table and in the CALCULATIONS.md walk-through. With its dates moved to another day
+(`sampleAsOf`), `calculatePlan` returns the same result on 2026-12-15, 2027-02-28, 2028-02-29,
+2031-06-09 and 2026-01-01 (tested in both engines).
+
+### Not run
+
+- **`tests/browser_smoke.py`.** No browser starts in the sandbox. The test was changed (three
+  stale steps, two assertions that could not fail, new steps for the reference-only estimate,
+  the veterinarian's target and the wizard's referral) and then read step by step against the
+  web code by a reviewer: about 175 actions and assertions traced, none expected to fail. Not
+  decidable by reading: the layout-overflow checks, the MathML counts and the final "no console
+  errors" assertion. It has to be run in Chromium, WebKit and Firefox before the next deploy;
+  the Pages workflow now does that for Chromium and WebKit.
+- **The Mac app itself.** The changed views (Add food, the tab lock, the wizard's steps, the
+  quit prompt with an open wizard, "Next weigh-in", colours) are covered by unit tests of their
+  helper logic only. The checklist for the hand check is in the handoff note of this work.
+- **The workflows on GitHub.** Both files parse and were read by a reviewer; neither has run
+  with these changes.
+
+### Audit items left open
+
+- Mac, needs the running app: whether the window-close guard survives SwiftUI replacing the
+  window delegate; whether a number field scrolled out of view drops its error; File → Import
+  under an open sheet; the import flag after a cancelled quit.
+- Screen readers: whether success notices on the website are announced.
+- A plan at the very limits of the validator (about 10 MiB) exports from the Mac slightly above
+  the import limit of both apps.

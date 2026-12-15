@@ -355,6 +355,15 @@ final class EngineTests: XCTestCase {
             }
         }
     }
+    func testASeriesThatRisesAndFallsBackIsNotGainingToo() throws {
+        // The slope is exactly 0 on paper; in floating point it comes out as 1.2e-15.
+        let points: [(Int, Double)] = [(-24, 3.021), (-18, 3.092), (-14, 3.143), (-6, 3.102), (0, 3.027)]
+        let c = cat({ $0.goal = .gain; $0.targetKcal = 230; $0.weightKg = 3.027; $0.weightLog = self.entries(points) }, { $0.bcs = 4 })
+        let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+        XCTAssertLessThan(abs(try XCTUnwrap(s.ratePercentPerWeek)), 1e-12)
+        let e = try estimate(c, TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf)))
+        XCTAssertEqual(try TrendAnalysis.trend(c, asOf: asOf, estimate: e, series: s).suggestion?.reason, .notGaining)
+    }
     func testSuggestions() throws {
         func run(_ c: Cat) throws -> Trend {
             let s = try TrendAnalysis.weightSeries(c, asOf: asOf)

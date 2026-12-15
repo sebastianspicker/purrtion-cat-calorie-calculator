@@ -76,9 +76,9 @@ struct CatEditorView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().padding([.horizontal, .top], 16).padding(.bottom, 4)
                 .disabled(Self.tabIsLocked(tab, invalidFields: invalidFields))
-                .help(Self.tabIsLocked(tab, invalidFields: invalidFields) ? l.t("entry.invalidNumber") : "")
+                .help(Self.tabIsLocked(tab, invalidFields: invalidFields) ? l.t("editor.tabLocked") : "")
                 if Self.tabIsLocked(tab, invalidFields: invalidFields) {
-                    Text(l.t("entry.invalidNumber")).font(.caption).foregroundStyle(Theme.alert).padding(.horizontal, 16)
+                    Text(l.t("editor.tabLocked")).font(.caption).foregroundStyle(Theme.alert).padding(.horizontal, 16)
                 }
                 if tab == .plan {
                     CatProfileForm(draft: $draft, ageMode: $ageMode, invalidFields: $invalidFields, plan: store.plan, asOf: asOf)

@@ -239,6 +239,14 @@ test('trend: a flat series has a rate of exactly 0, so a cat that should gain is
     assert.equal(trendFor(c, asOf, estimateEnergy(c, asOf, trendStops(c, series, stageOf(c, asOf))), series).suggestion.reason, 'not-gaining');
   }
 });
+test('trend: a series that rises and falls back to its start is "not gaining" too', () => {
+  // The slope is exactly 0 on paper; in floating point it comes out as 1.2e-15.
+  const points = [[-24, 3.021], [-18, 3.092], [-14, 3.143], [-6, 3.102], [0, 3.027]];
+  const c = cat({ goal: 'gain', targetKcal: 230, weightKg: 3.027, weightLog: points.map(([d, weightKg], i) => ({ id: `w${i}`, date: day(d), weightKg, bcs: null })) }, { bcs: 4 });
+  const series = weightSeries(c, asOf);
+  assert.ok(Math.abs(series.ratePercentPerWeek) < 1e-12 && series.ratePercentPerWeek !== 0, String(series.ratePercentPerWeek));
+  assert.equal(trendFor(c, asOf, estimateEnergy(c, asOf, trendStops(c, series, stageOf(c, asOf))), series).suggestion.reason, 'not-gaining');
+});
 test('trend: stops for rapid change and a kitten that is not growing', () => {
   const log = (a, b, days = 21) => [{ id: 'a', date: day(-days), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
   const stops = c => trendStops(c, weightSeries(c, asOf), stageOf(c, asOf));

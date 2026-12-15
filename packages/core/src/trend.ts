@@ -4,7 +4,8 @@ import { effectiveBcs, isRecentlyNeutered, maintainStartKcal, weightEntriesAsOf 
 import { model } from './generated/model.js';
 const t = model.trend;
 /** Weights of 6.0 and 5.7 kg differ by exactly 5 %, but the division gives 4.9999999999999964. Limits on the 28-day change
- * therefore allow for that rounding, so the same percentage gives the same result at every weight (ENGINE.md §6). */
+ * (and the "not gaining" limit of 0 on the rate) therefore allow for that rounding, so the same percentage gives the same
+ * result at every weight (ENGINE.md §6). */
 const CHANGE_TOLERANCE = 1e-9;
 const atLeast = (change: number, limit: number): boolean => change >= limit - CHANGE_TOLERANCE;
 const atMost = (change: number, limit: number): boolean => change <= limit + CHANGE_TOLERANCE;
@@ -81,7 +82,8 @@ function suggest(cat: Cat, asOf: string, estimate: EnergyEstimate, series: Weigh
   const bcs = effectiveBcs(cat, asOf);
   if (bcs !== null && bcs >= model.bcs.ideal) return { action: 'switch-to-maintenance', reason: 'ideal-condition-reached', suggestedKcal: null };
   if (rate > t.gainTooFastRate) return reduce('gain-too-fast');
-  if (rate <= t.gainStalledRate && series.spanDays >= t.gainStalledMinSpanDays) return { action: 'increase', reason: 'not-gaining', suggestedKcal: increase };
+  // A series that rises and falls back has a slope of exactly 0 on paper and of 1e-15 in floating point: same allowance as for the change.
+  if (atMost(rate, t.gainStalledRate) && series.spanDays >= t.gainStalledMinSpanDays) return { action: 'increase', reason: 'not-gaining', suggestedKcal: increase };
   return { action: 'none', reason: 'on-track', suggestedKcal: null };
 }
 /** The latest weigh-in's date when it is older than the weigh-in cadence: the trend (and a trend referral) then rests on old data. */

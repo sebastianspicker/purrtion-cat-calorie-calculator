@@ -27,8 +27,8 @@ VERSION="$(/usr/bin/plutil -extract version raw -o - "$ROOT/package.json")"
 # Shown in Settings so testers can say which build they used. "-dirty" marks uncommitted edits to anything the app is
 # built from, including new files git does not track yet (SwiftPM compiles those too).
 BUILD="$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)"
-if [[ "$BUILD" != unknown && -n "$(git -C "$ROOT" status --porcelain -- Package.swift apps/macos packages/swift-core shared brand script)" ]]; then BUILD="$BUILD-dirty"; fi
-# One build number per commit, so two tester builds never share a CFBundleVersion.
+if [[ "$BUILD" != unknown && -n "$(git -C "$ROOT" status --porcelain -- Package.swift package.json apps/macos packages/swift-core shared brand script)" ]]; then BUILD="$BUILD-dirty"; fi
+# One build number per commit in a full clone, so two tester builds do not share a CFBundleVersion (a shallow CI clone gives 1).
 BUILD_NUMBER="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
 RESOURCE_BUNDLE="$BIN_DIR/Purrtion_PurrtionCore.bundle"
 if [[ ! -d "$RESOURCE_BUNDLE" ]]; then echo "Missing SwiftPM resource bundle: $RESOURCE_BUNDLE" >&2; exit 1; fi
@@ -38,7 +38,8 @@ if [[ ! -f "$ICON" ]]; then echo "Missing app icon: $ICON" >&2; exit 1; fi
 # without a symbolic link (the delete would otherwise land in the link's target). An existing bundle must carry this
 # app's identifier in its Info.plist, which is why that file is written first below.
 DIST="$ROOT/dist"
-if [[ ! -f "$ROOT/Package.swift" || -L "$DIST" || -L "$APP" ]]; then echo "Refusing to replace $APP: dist or the bundle is a symbolic link" >&2; exit 1; fi
+if [[ ! -f "$ROOT/Package.swift" ]]; then echo "Refusing to replace $APP: $ROOT is not the Purrtion repository" >&2; exit 1; fi
+if [[ -L "$DIST" || -L "$APP" ]]; then echo "Refusing to replace $APP: dist or the bundle is a symbolic link" >&2; exit 1; fi
 mkdir -p "$DIST"
 if [[ "$(cd "$DIST" && pwd -P)" != "$(cd "$ROOT" && pwd -P)/dist" ]]; then echo "Refusing to replace $APP: dist is not inside this repository" >&2; exit 1; fi
 if [[ -e "$APP" ]]; then
@@ -75,7 +76,9 @@ cp "$ICON" "$CONTENTS/Resources/Purrtion.icns"
 # Local development signature only; not a Developer ID or notarized distribution.
 /usr/bin/codesign --force --sign - --timestamp=none "$APP"
 # The app reads the sample plan from this bundle on another Mac, where the build folder does not exist.
-if [[ ! -f "$CONTENTS/Resources/Purrtion_PurrtionCore.bundle/default-plan.json" ]]; then echo "The staged app lacks the sample plan" >&2; exit 1; fi
+# SwiftPM's older build system makes a flat resource bundle, the newer one a bundle with Contents/Resources; the app reads either.
+STAGED_RESOURCES="$CONTENTS/Resources/Purrtion_PurrtionCore.bundle"
+if [[ ! -f "$STAGED_RESOURCES/default-plan.json" && ! -f "$STAGED_RESOURCES/Contents/Resources/default-plan.json" ]]; then echo "The staged app lacks the sample plan" >&2; exit 1; fi
 /usr/bin/codesign --verify --deep --strict "$APP"
 echo "Built $APP"
 case "$MODE" in

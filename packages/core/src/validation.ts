@@ -265,7 +265,8 @@ export function savedReproduction(profile: Profile): Reproduction {
 }
 export const MAX_IMPORT_BYTES = 10 * 1_048_576;
 /** The text of an imported file, which must be UTF-8. Decoded leniently, a file in another encoding (Latin-1 "Lunä") would be
- * imported with silently replaced characters; the Mac app refuses such a file as well. */
+ * imported with silently replaced characters; the Mac app refuses bytes that are not valid UTF-8 as well. (It does read
+ * UTF-16, which this refuses; both apps write UTF-8.) */
 export function planFileText(bytes: ArrayBuffer | Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
   catch { throw new PlanError('file', 'not UTF-8 text'); }
