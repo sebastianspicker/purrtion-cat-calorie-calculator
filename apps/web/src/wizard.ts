@@ -232,7 +232,7 @@ export function openWizard(ctx: AppContext): void {
       refill(portions, h('h3', null, t('portions.title')),
         h('div', { class: 'portion-figure' }, h('span', { class: 'figure-number', 'data-testid': 'wizard-portion' }, String(final.balanceGramsRounded), h('span', { class: 'unit' }, ' g')),
           h('span', { class: 'figure-label' }, t('portions.balanceOf', { food: balance }))),
-        final.fixedGrams > 0 ? h('p', { class: 'caption' }, refer ? `${t('portions.fixed')}: ${num(final.fixedGrams, 0)} g` : t('wizard.outcome.fixed', { grams: num(final.fixedGrams, 0), kcal: num(final.fixedKcal, 0) })) : null,
+        final.fixedGrams > 0 ? h('p', { class: 'caption' }, refer ? t('wizard.outcome.fixedGrams', { grams: num(final.fixedGrams, 0) }) : t('wizard.outcome.fixed', { grams: num(final.fixedGrams, 0), kcal: num(final.fixedKcal, 0) })) : null,
         final.overBudgetKcal > 0 && !refer ? notice(t('portions.over', { kcal: num(final.overBudgetKcal, 0) }), 'error') : null);
     };
     box.addEventListener('input', refresh); box.addEventListener('change', refresh); refresh();

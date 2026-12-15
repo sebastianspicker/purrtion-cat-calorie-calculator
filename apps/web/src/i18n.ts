@@ -549,6 +549,7 @@ const en = {
   'wizard.icon.bubble': 'A little picture helps you tell your cats apart. You can skip this and change it later.',
   'wizard.icon.help': 'Optional. It appears as a small badge on the cat\'s face.',
   'wizard.outcome.fixed': 'Plus the fixed meal: {grams} g, {kcal} kcal.',
+  'wizard.outcome.fixedGrams': 'Plus the fixed meal: {grams} g.',
 };
 export type UiKey = keyof typeof en;
 const de: Record<UiKey, string> = {
@@ -1097,6 +1098,7 @@ const de: Record<UiKey, string> = {
   'wizard.icon.bubble': 'Ein kleines Bild hilft, Ihre Katzen auseinanderzuhalten. Sie können das überspringen und später ändern.',
   'wizard.icon.help': 'Optional. Es erscheint als kleines Abzeichen am Gesicht der Katze.',
   'wizard.outcome.fixed': 'Dazu die feste Mahlzeit: {grams} g, {kcal} kcal.',
+  'wizard.outcome.fixedGrams': 'Dazu die feste Mahlzeit: {grams} g.',
 };
 export const ui: Record<Locale, Record<UiKey, string>> = { en, de } as Record<Locale, Record<UiKey, string>>;
 const LOCALE_KEY = 'purrtion.locale';
