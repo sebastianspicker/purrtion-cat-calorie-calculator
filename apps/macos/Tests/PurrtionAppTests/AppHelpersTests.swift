@@ -46,6 +46,8 @@ final class AppHelpersTests: XCTestCase {
         XCTAssertTrue(CatEditorView.tabIsLocked(.plan, invalidFields: ["meal-1"]))
         XCTAssertFalse(CatEditorView.tabIsLocked(.plan, invalidFields: []))
         XCTAssertFalse(CatEditorView.tabIsLocked(.weights, invalidFields: []))
+        // The weigh-in field of the weight log reports to the same set: text there that does not parse must not vanish with a switch either.
+        XCTAssertTrue(CatEditorView.tabIsLocked(.weights, invalidFields: ["new-weight"]))
     }
     func testTheWizardsAgeStepNeedsAnApproximateAgeFromZeroToThirty() {
         func complete(_ mode: AgeMode, birth: String? = nil, years: Double? = nil) -> Bool {

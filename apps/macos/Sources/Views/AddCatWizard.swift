@@ -561,9 +561,9 @@ struct QuickAddCatView: View {
                 if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert) }
                 HStack {
                     Button(l.t("wizard.create")) { create() }
-                        .buttonStyle(.borderedProminent).tint(Theme.accentFill)
+                        .buttonStyle(.borderedProminent).tint(Theme.accentFill).keyboardShortcut(.defaultAction)
                         .disabled(!invalidFields.isEmpty || weight == nil || target == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button(l.t("common.cancel")) { dismiss() }
+                    Button(l.t("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
         }

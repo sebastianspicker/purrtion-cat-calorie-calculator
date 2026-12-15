@@ -34,6 +34,7 @@ struct MethodView: View {
         d = \(c(M.Food.digestibilityIntercept)) − \(c(M.Food.digestibilityFibreSlope)) × 100 CF ÷ (100 − M)
         ME = GE × d ÷ 100 − \(c(M.Food.proteinCorrection))P
         ME Atwater = \(c(M.Food.atwaterProtein))P + \(c(M.Food.atwaterFat))F + \(c(M.Food.atwaterNfe)) NFE
+        ME fresh = \(c(M.Food.freshProtein))P + \(c(M.Food.freshFat))F + \(c(M.Food.freshNfe)) NFE
         """
     }
 

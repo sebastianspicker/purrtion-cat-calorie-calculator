@@ -36,8 +36,8 @@ struct ActivityEditorView: View {
                 if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert) }
                 HStack {
                     Button(l.t("activities.save")) { if save() { dismiss() } }
-                        .buttonStyle(.borderedProminent).tint(Theme.accentFill).disabled(!canSave)
-                    Button(l.t("common.cancel")) { dismiss() }
+                        .buttonStyle(.borderedProminent).tint(Theme.accentFill).keyboardShortcut(.defaultAction).disabled(!canSave)
+                    Button(l.t("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
         }.formStyle(.grouped).frame(width: 540, height: 560)

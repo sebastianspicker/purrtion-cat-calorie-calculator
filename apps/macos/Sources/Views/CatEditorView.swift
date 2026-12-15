@@ -8,9 +8,10 @@ enum AgeMode: Hashable { case birthDate, approximate, unknown }
 @MainActor
 struct CatEditorView: View {
     enum Tab: Hashable { case plan, weights }
-    /// The profile form exists only on the Plan tab, and a number field forgets its error when it goes away: leaving the tab
-    /// with unparsed text would let Save store the last parsed value (a "3S" in a meal's grams as 3).
-    nonisolated static func tabIsLocked(_ tab: Tab, invalidFields: Set<String>) -> Bool { tab == .plan && !invalidFields.isEmpty }
+    /// Each tab's number fields exist only while it is shown, and a field forgets its error when it goes away: leaving the Plan tab
+    /// with unparsed text would let Save store the last parsed value (a "3S" in a meal's grams as 3), and leaving the weight log
+    /// would drop a pasted weigh-in that never parsed without a word. So no switch while a number is marked, from either tab.
+    nonisolated static func tabIsLocked(_ tab: Tab, invalidFields: Set<String>) -> Bool { !invalidFields.isEmpty }
     let store: PlanStore
     let onRemoved: () -> Void
     @State private var draft: Cat
@@ -84,7 +85,9 @@ struct CatEditorView: View {
                     CatProfileForm(draft: $draft, ageMode: $ageMode, invalidFields: $invalidFields, plan: store.plan, asOf: asOf)
                         .id(formToken)
                 } else {
-                    WeightLogView(cat: $draft, result: preview, newWeight: $pendingWeighIn) { pendingSuggestion = $0 }
+                    // The editor's own set of invalid fields: text in the weigh-in field that never parsed (pasted "3,5 kg") blocks Save too.
+                    WeightLogView(cat: $draft, result: preview, newWeight: $pendingWeighIn, invalidFields: $invalidFields) { pendingSuggestion = $0 }
+                        .id(formToken)
                 }
                 saveBar
             }
@@ -365,7 +368,7 @@ struct CatProfileForm: View {
                 .onChange(of: draft.profile.idealWeightKg) { _, kg in
                     // Entering an ideal weight by hand means it comes from the veterinarian; clearing it clears the source.
                     if kg == nil { draft.profile.idealWeightSource = nil }
-                    else if ProfileAdapter.idealWeightSource(draft.profile) == nil { draft.profile.idealWeightSource = .veterinarian }
+                    else if draft.profile.idealWeightSource == nil { draft.profile.idealWeightSource = .veterinarian }
                 }
             if profile.idealWeightKg != nil {
                 Picker(l.t("field.idealWeightSource"), selection: Binding(

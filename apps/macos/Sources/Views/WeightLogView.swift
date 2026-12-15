@@ -8,10 +8,11 @@ struct WeightLogView: View {
     let result: CatResult?
     /// Owned by the editor, so Save can refuse while a typed weigh-in is not added yet.
     @Binding var newWeight: Double?
+    /// The editor's invalid fields: unparsable text in the weigh-in field is reported there, so Save is refused with it as well.
+    @Binding var invalidFields: Set<String>
     let onApplySuggestion: (Suggestion) -> Void
     @State private var newDate = ISODate.today()
     @State private var newBcs: Int?
-    @State private var invalidFields = Set<String>()
     @State private var confirmReplace = false
     @Environment(\.l10n) private var l
 

@@ -44,6 +44,7 @@ struct HouseholdView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(l.t("household.cardLabel", ["name": cat.name, "grams": l.int(row.balanceGramsRounded),
                                                                          "food": store.plan.foodName(row.balanceFoodId)]))
+                        .accessibilityValue(l.status(row.estimate.status)) // the label replaces the card's content, status chip included
                 }
             }
         }

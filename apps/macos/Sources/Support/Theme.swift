@@ -107,7 +107,7 @@ struct Chip: View {
         case .matcha: (Theme.matcha.opacity(0.25), Theme.matchaInk)
         case .sky: (Theme.sky.opacity(0.25), Theme.skyInk)
         case .yolk: (Theme.yolk.opacity(0.30), Theme.yolkInk)
-        case .alert: (Theme.alert.opacity(0.12), Theme.alert)
+        case .alert: (Theme.alert.opacity(0.06), Theme.alert) // 4.6:1 on paper, where the referral chip sits; 0.12 gave 4.2:1
         }
     }
     var body: some View {
