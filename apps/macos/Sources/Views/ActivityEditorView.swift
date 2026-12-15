@@ -52,6 +52,7 @@ struct ActivityEditorView: View {
         do { try store.save(plan); return true } catch { self.error = l.error(error); return false }
     }
     private func syncUnsaved() {
-        store.unsaved.register(owner: Self.owner, hasChanges: activities != store.plan.activities) { save() }
+        // Text in a share field that never parsed is an edit too, although the list is unchanged (as in the cat editor).
+        store.unsaved.register(owner: Self.owner, hasChanges: activities != store.plan.activities || !invalidFields.isEmpty) { save() }
     }
 }

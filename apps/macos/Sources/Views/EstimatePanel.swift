@@ -198,7 +198,8 @@ struct NutritionSection: View {
                     Text(l.msg("nutrition.\(code.rawValue)")).font(.callout).foregroundStyle(Theme.muted)
                 }
             } else if case .incompleteData(let ids) = nutrition {
-                Text(l.msg("nutrition.incomplete-data")).font(.callout).foregroundStyle(Theme.muted)
+                // No food named: every food has its analysis, but the foods supply no energy (ENGINE.md §7, kcal ≤ 0).
+                Text(ids.isEmpty ? l.t("nutrition.noEnergy") : l.msg("nutrition.incomplete-data")).font(.callout).foregroundStyle(Theme.muted)
                 if !ids.isEmpty {
                     Text(l.t("nutrition.missingFoods", ["foods": ids.map(plan.foodName).joined(separator: ", ")]))
                         .font(.caption).foregroundStyle(Theme.muted)

@@ -11,7 +11,10 @@ struct WeightLogView: View {
     /// The editor's invalid fields: unparsable text in the weigh-in field is reported there, so Save is refused with it as well.
     @Binding var invalidFields: Set<String>
     let onApplySuggestion: (Suggestion) -> Void
-    @State private var newDate = ISODate.today()
+    /// The date picked for the next weigh-in; nil until one is picked, and the field then shows today. A window left open
+    /// overnight must not date the next weigh-in on the day it was opened.
+    @State private var pickedDate: Date?
+    private var newDate: Date { pickedDate ?? ISODate.today() }
     @State private var newBcs: Int?
     @State private var confirmReplace = false
     @Environment(\.l10n) private var l
@@ -53,7 +56,9 @@ struct WeightLogView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(l.t("weights.add")).roundedHeading(.headline)
             HStack(alignment: .top, spacing: 14) {
-                DatePicker(l.t("weights.date"), selection: $newDate, in: ...Date(), displayedComponents: .date)
+                DatePicker(l.t("weights.date"), selection: Binding(
+                    // Today is "not picked": it keeps following the calendar, also if the picker writes back a value it adjusted itself.
+                    get: { newDate }, set: { pickedDate = ISODate.string($0) == Dates.todayLocal() ? nil : $0 }), in: ...Date(), displayedComponents: .date)
                     .frame(maxWidth: 240)
                 OptionalNumberEntry(label: l.t("weights.weightKg"), key: "new-weight", value: $newWeight, invalidFields: $invalidFields, maxDecimals: 3)
                     .frame(maxWidth: 140)
@@ -61,7 +66,7 @@ struct WeightLogView: View {
             }
             // Say why Add is disabled, as the web does.
             if let kg = newWeight, !weightIsValid {
-                Text(l.t("wizard.weightRange", ["kg": l.kg(kg), "min": l.num(EnergyModel.Limits.weightKgMin), "max": l.num(EnergyModel.Limits.weightKgMax)]))
+                Text(l.t("wizard.weightRange", ["kg": "\(l.num(kg, digits: 3)) kg", "min": l.num(EnergyModel.Limits.weightKgMin), "max": l.num(EnergyModel.Limits.weightKgMax)]))
                     .font(.caption).foregroundStyle(Theme.alert)
             } else if cat.weightLog.count >= EnergyModel.Limits.weighInsPerCat && !replacesEntry {
                 Text(l.t("weights.max", ["max": String(EnergyModel.Limits.weighInsPerCat)])).font(.caption).foregroundStyle(Theme.alert)

@@ -16,6 +16,9 @@ struct AddCatWizard: View {
     @State private var weight: Double?
     @State private var invalidFields = Set<String>()
     @State private var choice: TargetChoice = .estimate
+    /// The summary chose "own target" because no estimate could be offered; not the user's choice, so it is undone when one can
+    /// (the website's `ownWasForced`).
+    @State private var forcedManual = false
     @State private var manualTarget: Double?
     @State private var manualSource: TargetSource = .owner
     @State private var error = ""
@@ -38,6 +41,9 @@ struct AddCatWizard: View {
     }
 
     private var asOf: String { store.asOf }
+    /// The validator's limit, counted as it counts; checked on this step, so the summary is not the first place to say so.
+    private var nameTooLong: Bool { draft.name.trimmed.utf16.count > 120 }
+    private var manualTargetInRange: Bool { manualTarget.map { (EnergyModel.Limits.kcalMin...EnergyModel.Limits.kcalMax).contains($0) } ?? true }
     private var weightValid: Bool { weight.map(Self.inWeightRange) ?? false }
     private static func inWeightRange(_ kg: Double) -> Bool { (EnergyModel.Limits.weightKgMin...EnergyModel.Limits.weightKgMax).contains(kg) }
     private static func gramsInRange(_ grams: Double) -> Bool { (0...EnergyModel.Limits.mealGramsMax).contains(grams) }
@@ -127,6 +133,10 @@ struct AddCatWizard: View {
         guard let target = manualTarget, (EnergyModel.Limits.kcalMin...EnergyModel.Limits.kcalMax).contains(target) else { return nil }
         return cat(target: target, source: manualSource)
     }
+    /// "Meal n" with the first number not in use: counting the meals would repeat a label after one was removed.
+    nonisolated static func nextMealLabel(existing: [String], label: (Int) -> String) -> String {
+        (1...(existing.count + 1)).map(label).first { !existing.contains($0) } ?? label(existing.count + 1)
+    }
     /// Whether the age step may be left: a picked birth date, an approximate age within the validator's 0...30 years, or "not sure".
     nonisolated static func ageStepComplete(_ mode: AgeMode, birthDate: String?, approxAgeYears: Double?) -> Bool {
         switch mode {
@@ -138,7 +148,7 @@ struct AddCatWizard: View {
     private var canAdvance: Bool {
         guard invalidFields.isEmpty else { return false }
         switch step {
-        case .name: return !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
+        case .name: return !draft.name.trimmed.isEmpty && !nameTooLong
         // Like the web wizard, a date of birth must be picked explicitly; nothing is pre-filled.
         // As the web wizard, "approximate" needs an age from 0 to 30 years.
         case .age: return Self.ageStepComplete(ageMode, birthDate: draft.profile.birthDate, approxAgeYears: draft.profile.approxAgeYears)
@@ -258,6 +268,7 @@ struct AddCatWizard: View {
         // As the website: sex is asked here, because the neutered step is skipped for a young kitten of unknown status.
         Form {
             TextField(l.t("field.name"), text: $draft.name)
+            if nameTooLong { Text(l.t("wizard.nameLong")).font(.caption).foregroundStyle(Theme.alert) }
             Picker(l.t("field.sex"), selection: $draft.profile.sex) { ForEach(Sex.allCases, id: \.self) { Text(l.sex($0)).tag($0) } }
                 .pickerStyle(.radioGroup)
         }
@@ -302,7 +313,7 @@ struct AddCatWizard: View {
 
     @ViewBuilder private func weightRangeNote(_ kg: Double?) -> some View {
         if let kg, !Self.inWeightRange(kg) {
-            Text(l.t("wizard.weightRange", ["kg": l.kg(kg), "min": l.num(EnergyModel.Limits.weightKgMin), "max": l.num(EnergyModel.Limits.weightKgMax)]))
+            Text(l.t("wizard.weightRange", ["kg": "\(l.num(kg, digits: 3)) kg", "min": l.num(EnergyModel.Limits.weightKgMin), "max": l.num(EnergyModel.Limits.weightKgMax)]))
                 .font(.caption).foregroundStyle(Theme.alert)
         }
     }
@@ -434,7 +445,8 @@ struct AddCatWizard: View {
                 }
                 Button(l.t("editor.addMeal"), systemImage: "plus") {
                     guard let food = store.plan.foods.first else { return }
-                    draft.meals.append(Meal(id: newId("meal"), label: l.t("wizard.mealLabel", ["n": String(draft.meals.count + 1)]),
+                    let label = Self.nextMealLabel(existing: draft.meals.map(\.label)) { l.t("wizard.mealLabel", ["n": String($0)]) }
+                    draft.meals.append(Meal(id: newId("meal"), label: label,
                                             foodId: food.id, grams: 0))
                 }
                 .disabled(draft.meals.count >= EnergyModel.Limits.mealsPerCat)
@@ -462,7 +474,7 @@ struct AddCatWizard: View {
                     .stickerCard()
                 VStack(alignment: .leading, spacing: 10) {
                     Text(l.t("wizard.targetTitle")).roundedHeading(.headline)
-                    Picker(l.t("wizard.targetTitle"), selection: $choice) {
+                    Picker(l.t("wizard.targetTitle"), selection: Binding(get: { choice }, set: { choice = $0; forcedManual = false })) {
                         if canUseEstimate, let start = e.startKcal {
                             Text(l.t("wizard.useEstimate", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))])).tag(TargetChoice.estimate)
                         }
@@ -475,7 +487,10 @@ struct AddCatWizard: View {
                     if choice == .manual || !canUseEstimate { manualTargetFields }
                 }
                 .stickerCard()
-                .onAppear { if !canUseEstimate { choice = .manual } }
+                .onAppear {
+                    if !canUseEstimate { if choice != .manual { forcedManual = true }; choice = .manual }
+                    else if forcedManual, manualTarget == nil { choice = .estimate; forcedManual = false }
+                }
             }
         } else {
             Text(l.t("editor.invalidPreview")).foregroundStyle(Theme.muted)
@@ -493,8 +508,13 @@ struct AddCatWizard: View {
                 Text(l.targetSource(.veterinarian)).tag(TargetSource.veterinarian)
             }
             .frame(maxWidth: 360)
+            // Say why Create is disabled, as the website does.
+            if !manualTargetInRange {
+                Text(l.t("wizard.targetRange", ["min": l.plain(EnergyModel.Limits.kcalMin), "max": l.plain(EnergyModel.Limits.kcalMax)]))
+                    .font(.caption).foregroundStyle(Theme.alert)
+            }
         }
-        .onAppear { if isRefer { choice = .manual } }
+        .onAppear { if isRefer { if choice != .manual { forcedManual = true }; choice = .manual } }
     }
 
     // MARK: Actions
@@ -550,8 +570,10 @@ struct QuickAddCatView: View {
                 TextField(l.t("field.name"), text: $name)
                 OptionalNumberEntry(label: l.t("field.weightKg"), key: "weight", value: $weight, invalidFields: $invalidFields, maxDecimals: 3)
                 OptionalNumberEntry(label: l.t("field.target"), key: "target", value: $target, invalidFields: $invalidFields)
+                // A typed target is the owner's or the veterinarian's, as in the guided setup; "provisional" marks an adopted estimate.
                 Picker(l.t("field.targetSource"), selection: $source) {
-                    ForEach(TargetSource.allCases, id: \.self) { Text(l.targetSource($0)).tag($0) }
+                    Text(l.targetSource(.owner)).tag(TargetSource.owner)
+                    Text(l.targetSource(.veterinarian)).tag(TargetSource.veterinarian)
                 }
                 Picker(l.t("field.balanceFood"), selection: $balanceFoodId) {
                     ForEach(store.plan.foods) { food in Text(food.name).tag(food.id) }

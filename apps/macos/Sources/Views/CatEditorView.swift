@@ -135,7 +135,9 @@ struct CatEditorView: View {
 
     /// Tells the sidebar whether leaving this cat needs a Save / Discard / Cancel question, and how to save.
     private func syncUnsaved() {
-        store.unsaved.register(owner: draft.id, hasChanges: hasChanges) {
+        // Text in a number field that never parsed is an edit too, although the draft is unchanged: the sidebar and Quit must ask
+        // before it is dropped, as Discard already counts it.
+        store.unsaved.register(owner: draft.id, hasChanges: hasChanges || !invalidFields.isEmpty) {
             guard invalidFields.isEmpty else { error = l.t("entry.invalidNumber"); return false }
             guard !approxAgeMissing else { error = l.t("age.approxMissing"); return false }
             guard pendingWeighIn == nil else { error = l.t("weights.pending"); return false }

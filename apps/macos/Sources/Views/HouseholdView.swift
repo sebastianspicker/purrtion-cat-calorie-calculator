@@ -78,14 +78,6 @@ struct HouseholdView: View {
                     Text("\(l.int(item.gramsRounded)) g").bigNumber(size: 22)
                 }
             }
-            if result.totals.fixedGrams > 0 {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(l.t("household.fixedTotal"))
-                    Spacer()
-                    Text(l.grams(result.totals.fixedGrams)).monospacedDigit()
-                }
-                .foregroundStyle(Theme.muted)
-            }
             Text(l.t("household.prepareHelp")).font(.caption).foregroundStyle(Theme.muted)
         }
         .stickerCard()

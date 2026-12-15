@@ -172,7 +172,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Recovery mode never writes over the damaged file, so "Save" cannot work: offer an export of the edited plan instead.
     private func askInRecoveryMode(_ store: PlanStore, _ l: L10n) -> NSApplication.TerminateReply {
         let alert = NSAlert()
-        alert.messageText = l.t("unsaved.planTitle"); alert.informativeText = l.t("storage.recovery")
+        // With an Add cat sheet open the export does not quit (see below): say so before the button is pressed.
+        alert.messageText = l.t("unsaved.planTitle")
+        alert.informativeText = l.t("storage.recovery") + (store.unsaved.hasUnfinishedSheet ? "\n\n" + l.t("unsaved.sheetRecovery") : "")
         alert.addButton(withTitle: l.t("menu.exportJSONLong")); alert.addButton(withTitle: l.t("unsaved.quitWithoutSaving"))
         alert.addButton(withTitle: l.t("common.cancel"))
         switch alert.runModal() {

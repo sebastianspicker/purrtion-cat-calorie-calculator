@@ -9,6 +9,12 @@ struct FoodEditorView: View {
     @State private var error = ""
     /// The declared label value before switching to analysis, restored if the analysis yields no energy.
     @State private var labelEnergy: Double?
+    /// The value this sheet put into the energy field from the analysis when the source left "Analysis" and no declared value
+    /// existed. It is not a declared value: back on "Analysis" it is forgotten, so a changed analysis fills in its own figure.
+    @State private var autoFilled: Double?
+    /// The energy value as last typed, with its unit, while only the unit has changed since. Every unit change converts from it,
+    /// so switching away and back restores the typed number exactly (351 kJ/100 g would otherwise come back as 350.9999).
+    @State private var typedEnergy: (value: Double, unit: EnergyUnit)?
     /// Constituents of an analysis switched on in this sheet that nobody has typed yet. They show empty, not "0", and block Save:
     /// a zero that was never entered would be calculated with (a wet food at 0 % moisture counts about four times its energy).
     @State private var unentered = Set<String>()
@@ -68,7 +74,7 @@ struct FoodEditorView: View {
         }
         .frame(height: 680)
         .onChange(of: draft, initial: true) { syncUnsaved() }
-        .onChange(of: invalidFields) { syncUnsaved() }
+        .onChange(of: invalidFields) { error = ""; syncUnsaved() } // as the cat editor: a corrected field must not keep a message about it
         .onChange(of: unentered) { error = "" } // typing 0 into an open field leaves the draft as it is, and the message must still go
         .onDisappear { store.unsaved.release(Self.owner) }
         .confirmationDialog(l.t("food.deleteTitle"), isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -85,7 +91,6 @@ struct FoodEditorView: View {
             TextField(l.t("food.name"), text: $draft.name)
             Picker(l.t("food.type"), selection: $draft.type) { ForEach(FoodType.allCases, id: \.self) { Text(l.foodType($0)).tag($0) } }
                 .onChange(of: draft) { error = "" } // a failed save must not hide later validation
-                .onChange(of: draft.type) { _, type in if type == .dry, draft.analysis?.moisture == 0 { draft.analysis?.moisture = nil } }
             Picker(l.t("food.completeness"), selection: $draft.completeness) {
                 ForEach(Completeness.allCases, id: \.self) { Text(l.completeness($0)).tag($0) }
             }
@@ -105,6 +110,9 @@ struct FoodEditorView: View {
             Picker(l.t("food.unit"), selection: Binding(get: { draft.energyUnit }, set: { setUnit($0) })) {
                 ForEach(EnergyUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
+            // Text in the energy field that is not a number: the draft still holds the last valid one, and converting that would
+            // replace what is on screen. As on the website, the unit stays until the field is corrected (it shows its own message).
+            .disabled(invalidFields.contains("energy"))
             if draft.energySource == .analysis {
                 LabeledContent(l.t("food.computedEnergy")) {
                     Text((incomplete ? nil : draft.displayEnergy).map { "\(l.num($0, digits: 1)) \(draft.energyUnit.rawValue)" } ?? "–").monospacedDigit()
@@ -112,7 +120,10 @@ struct FoodEditorView: View {
                 Text(l.t("food.computedHelp")).font(.caption).foregroundStyle(Theme.muted)
             } else {
                 // Empty while there is no value (e.g. after switching from an incomplete analysis), matching the "enter the energy" message.
-                OptionalNumberEntry(label: l.t("food.energyValue"), key: "energy", value: $draft.energyPerUnit, invalidFields: $invalidFields, maxDecimals: 4)
+                // A number that differs from the one in the draft was typed: unit changes convert from it from now on.
+                OptionalNumberEntry(label: l.t("food.energyValue"), key: "energy", value: Binding(
+                    get: { draft.energyPerUnit }, set: { if $0 != draft.energyPerUnit { typedEnergy = nil; autoFilled = nil }; draft.energyPerUnit = $0 }),
+                    invalidFields: $invalidFields, maxDecimals: 4)
                 Text(l.t("food.unitHelp")).font(.caption).foregroundStyle(Theme.muted)
             }
         }
@@ -173,7 +184,8 @@ struct FoodEditorView: View {
         do { try store.save(candidate); return true } catch { self.error = l.error(error); return false }
     }
     private func syncUnsaved() {
-        store.unsaved.register(owner: Self.owner, hasChanges: draft != (store.plan.foods.first { $0.id == draft.id } ?? initial)) { save() }
+        // Text in a number field that never parsed is an edit too, although the draft is unchanged (as in the cat editor).
+        store.unsaved.register(owner: Self.owner, hasChanges: draft != (store.plan.foods.first { $0.id == draft.id } ?? initial) || !invalidFields.isEmpty) { save() }
     }
 
     // MARK: Bindings
@@ -188,9 +200,20 @@ struct FoodEditorView: View {
     }
     /// Changing the unit converts the stored number so the energy density is preserved.
     private func setUnit(_ unit: EnergyUnit) {
-        func convert(_ value: Double) -> Double { FoodAnalysis.labelKcalPerGram(value, draft.energyUnit) * FoodAnalysis.unitScale(unit) }
-        if let value = draft.energyPerUnit, draft.energySource != .analysis { draft.energyPerUnit = convert(value) }
-        labelEnergy = labelEnergy.map(convert)
+        guard !invalidFields.contains("energy") else { return } // the picker is disabled then; see there
+        func convert(_ value: Double, from: EnergyUnit) -> Double { FoodAnalysis.labelKcalPerGram(value, from) * FoodAnalysis.unitScale(unit) }
+        let wasAutoFilled = draft.energyPerUnit != nil && draft.energyPerUnit == autoFilled
+        // The declared value is in the field, or set aside while the energy comes from the analysis.
+        let fromAnalysis = draft.energySource == .analysis
+        var next: Double?
+        if let value = fromAnalysis ? labelEnergy : draft.energyPerUnit {
+            let origin = typedEnergy ?? (value, draft.energyUnit)
+            typedEnergy = origin
+            // Four decimals, as the field shows and accepts.
+            next = unit == origin.unit ? origin.value : (convert(origin.value, from: origin.unit) * 1e4).rounded() / 1e4
+        }
+        if fromAnalysis { labelEnergy = next } else { draft.energyPerUnit = next }
+        autoFilled = wasAutoFilled ? draft.energyPerUnit : nil
         draft.energyUnit = unit
     }
     /// Analysis energy needs an analysis and no declared value. Switching back restores the value declared before the switch;
@@ -198,12 +221,15 @@ struct FoodEditorView: View {
     private func setSource(_ source: EnergySource) {
         if source == .analysis {
             if draft.analysis == nil { draft.analysis = newAnalysis() }
-            if draft.energySource != .analysis { labelEnergy = draft.energyPerUnit }
+            if draft.energySource != .analysis { labelEnergy = draft.energyPerUnit == autoFilled ? nil : draft.energyPerUnit }
             draft.energySource = .analysis
             draft.energyPerUnit = nil
+            if labelEnergy == nil { typedEnergy = nil } // otherwise it stays the origin of the value set aside
         } else {
             if draft.energySource == .analysis {
-                draft.energyPerUnit = labelEnergy ?? (incomplete ? nil : draft.displayEnergy.map { ($0 * 10).rounded() / 10 })
+                let computed = incomplete ? nil : draft.displayEnergy.map { ($0 * 10).rounded() / 10 }
+                autoFilled = labelEnergy == nil ? computed : nil
+                draft.energyPerUnit = labelEnergy ?? computed
             }
             draft.energySource = source
         }

@@ -6,9 +6,19 @@ import PurrtionCore
 /// The Mac app's own parsing, rounding and display helpers (the website twin is tested in apps/web/test/ui.test.mjs).
 final class AppHelpersTests: XCTestCase {
     func testParseDecimalAcceptsPointOrCommaWithinTheFieldLimit() {
-        for (text, value) in [("5", 5.0), ("4.5", 4.5), ("4,5", 4.5), (".5", 0.5), (",5", 0.5), ("5.", 5), (" 6 ", 6), ("4,125", 4.125)] {
+        // Annotated: Swift 6.1 type-checks an untyped array of tuples with mixed number literals slowly, and has timed out on such lines before.
+        let cases: [(String, Double)] = [("5", 5.0), ("4.5", 4.5), ("4,5", 4.5), (".5", 0.5), (",5", 0.5), ("5.", 5), (" 6 ", 6), ("4,125", 4.125)]
+        for (text, value) in cases {
             XCTAssertEqual(parseDecimal(text, maxDecimals: 3), value, text)
         }
+    }
+    func testTheGuidedSetupNumbersAMealWithTheFirstFreeNumber() {
+        let label: (Int) -> String = { "Meal \($0)" }
+        XCTAssertEqual(AddCatWizard.nextMealLabel(existing: [], label: label), "Meal 1")
+        XCTAssertEqual(AddCatWizard.nextMealLabel(existing: ["Meal 1", "Meal 2"], label: label), "Meal 3")
+        // "Meal 1" was removed: counting the meals would give a second "Meal 2".
+        XCTAssertEqual(AddCatWizard.nextMealLabel(existing: ["Meal 2"], label: label), "Meal 1")
+        XCTAssertEqual(AddCatWizard.nextMealLabel(existing: ["Meal 1", "Meal 3"], label: label), "Meal 2")
     }
     func testParseDecimalRejectsGroupingSignsAndExtraDecimals() {
         for text in ["", " ", ".", ",", "1.000,5", "1,000.5", "1 000", "-1", "+1", "1e3", "Infinity", "NaN", "5..", "0x10", "4\n5", "5\nx"] {
