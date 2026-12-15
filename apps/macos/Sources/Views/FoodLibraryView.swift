@@ -17,7 +17,7 @@ struct FoodLibraryView: View {
                 Button(l.t("foods.add"), systemImage: "plus") {
                     editing = Food.blank(id: newId("food"))
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 .disabled(store.plan.foods.count >= EnergyModel.Limits.foods)
             }
             .padding(26)

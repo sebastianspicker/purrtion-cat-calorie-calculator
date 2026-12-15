@@ -56,6 +56,51 @@ final class AppHelpersTests: XCTestCase {
         XCTAssertFalse(complete(.approximate)); XCTAssertFalse(complete(.birthDate))
         XCTAssertTrue(complete(.birthDate, birth: "2020-01-01")); XCTAssertTrue(complete(.unknown))
     }
+    func testTheWizardAsksMuscleConditionFromTwelveYearsOnly() {
+        XCTAssertTrue(AddCatWizard.asksMuscle(ageYears: 12)); XCTAssertTrue(AddCatWizard.asksMuscle(ageYears: 13))
+        XCTAssertFalse(AddCatWizard.asksMuscle(ageYears: 11)); XCTAssertFalse(AddCatWizard.asksMuscle(ageYears: 5))
+        XCTAssertFalse(AddCatWizard.asksMuscle(ageYears: nil), "an unknown age is not asked, so a stale answer is dropped")
+    }
+    func testTheWizardsGoalStepNamesTheActualReason() {
+        func key(kitten: Bool = false, _ reproduction: ReproductionStatus = .none, bcs: Int?) -> String {
+            AddCatWizard.goalReasonKey(isKitten: kitten, reproduction: reproduction, bcs: bcs)
+        }
+        XCTAssertEqual(key(kitten: true, bcs: 7), "wizard.goal.kitten")
+        XCTAssertEqual(key(.lactation, bcs: 7), "wizard.goal.repro")
+        XCTAssertEqual(key(bcs: nil), "wizard.goal.noBcs")
+        // A score of 1 to 3 is not "ideal": the summary refers that cat to a veterinarian.
+        for bcs in 1...3 { XCTAssertEqual(key(bcs: bcs), "wizard.goal.low", "\(bcs)") }
+        XCTAssertEqual(key(bcs: 4), "wizard.goal.under"); XCTAssertEqual(key(bcs: 5), "wizard.goal.ideal")
+        for bcs in 6...9 { XCTAssertEqual(key(bcs: bcs), "wizard.goal.over", "\(bcs)") }
+        for language in ["en", "de"] {
+            for name in ["kitten", "repro", "noBcs", "low", "ideal", "over", "under"] {
+                XCTAssertNotEqual(L10n.resolve(language).t("wizard.goal.\(name)"), "wizard.goal.\(name)", "\(language) \(name)")
+            }
+        }
+    }
+    /// ENGINE.md D3, for "Use estimate" in the editor and for the wizard's "use the estimate" choice.
+    func testAdoptingAWeightLossEstimateStoresTheBcsEstimatedIdealWeight() throws {
+        var cat = Cat(id: "c", name: "Cat", weightKg: 5, goal: .loss, targetKcal: 200, targetSource: .provisional, extraKcal: 0, balanceFoodId: "dry", meals: [])
+        cat.profile.approxAgeYears = 5; cat.profile.neutered = .yes; cat.profile.bcs = 7
+        let estimate = try Estimator.estimate(cat, asOf: "2026-12-15", trendStops: [])
+        let stored = try XCTUnwrap(estimate.idealWeightToStore)
+        XCTAssertEqual(stored, (try XCTUnwrap(estimate.idealWeight).kg * 100).rounded() / 100)
+        XCTAssertLessThan(stored, 5)
+        // With a veterinary ideal weight, or on a maintenance plan, there is nothing to store.
+        cat.profile.idealWeightKg = 4.5; cat.profile.idealWeightSource = .veterinarian
+        XCTAssertNil(try Estimator.estimate(cat, asOf: "2026-12-15", trendStops: []).idealWeightToStore)
+        cat.profile.idealWeightKg = nil; cat.profile.idealWeightSource = nil; cat.goal = .maintain
+        XCTAssertNil(try Estimator.estimate(cat, asOf: "2026-12-15", trendStops: []).idealWeightToStore)
+    }
+    func testTheFormattingLocaleHasTheAppsLanguageAndTheSystemsRegion() {
+        XCTAssertEqual(L10n.formattingLocale(language: "en", region: "FR").identifier, "en_FR")
+        XCTAssertEqual(L10n.formattingLocale(language: "de", region: "CH").identifier, "de_CH")
+        XCTAssertEqual(L10n.formattingLocale(language: "en", region: nil).identifier, "en")
+        // English text gets English month names whatever the region.
+        let date = Date(timeIntervalSince1970: 1_797_300_000) // mid-December 2026
+        let text = date.formatted(.dateTime.month(.wide).locale(L10n.formattingLocale(language: "en", region: "FR")))
+        XCTAssertEqual(text, "December")
+    }
     func testNextWeighInMirrorsTheWebsite() {
         let today = "2026-12-15"
         func next(_ dates: [String], _ interval: Int = 14) -> NextWeighIn { NextWeighIn.of(entryDates: dates, intervalDays: interval, today: today) }

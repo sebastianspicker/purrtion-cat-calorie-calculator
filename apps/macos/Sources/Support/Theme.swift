@@ -27,6 +27,9 @@ enum Theme {
     static let muted = Color.dynamic(light: 0x5E5878, dark: 0xB9B2D2)
     static let sakura = Color(hex: 0xE8779E)
     static let sakuraInk = Color.dynamic(light: 0xB3365F, dark: 0xF7A3C0)
+    /// The fill of primary buttons. macOS draws their label in white in both appearances, which the light pink of
+    /// `sakuraInk` in dark mode cannot carry (1.9:1); this stays at the dark sakura (5.9:1 with white).
+    static let accentFill = Color(hex: 0xB3365F)
     static let matcha = Color(hex: 0x7CC49A)
     static let matchaInk = Color.dynamic(light: 0x2D7550, dark: 0x93DDB0)
     static let sky = Color(hex: 0x8DBDEB)

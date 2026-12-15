@@ -56,10 +56,27 @@ struct AddCatWizard: View {
         // As the web wizard: an expected adult weight entered for a kitten is dropped once the age says adult (or unknown).
         let months = ((try? Estimator.ageInDays(cat.profile, asOf: asOf)) ?? nil).map { $0 / EnergyModel.Units.daysPerMonth }
         if !(months.map { $0 < EnergyModel.Age.kittenMaxMonths } ?? false) { cat.profile.expectedAdultWeightKg = nil }
+        // The same for muscle condition, which is asked from 12 years only: an answer given before the age was corrected
+        // must not refer a young cat for "severe muscle loss" that is no longer on screen.
+        if !Self.asksMuscle(ageYears: ageYears) { cat.profile.mcs = nil }
         return cat
     }
+    /// The engine needs a muscle-condition score from this age (completed years); the step asks for it only then.
+    nonisolated static func asksMuscle(ageYears: Double?) -> Bool { ageYears.map { $0 >= EnergyModel.Age.mcsRequiredMinYears } ?? false }
+    /// Why the goal step offers what it offers, as the website's wizard explains it (an L10n key).
+    nonisolated static func goalReasonKey(isKitten: Bool, reproduction: ReproductionStatus, bcs: Int?) -> String {
+        if isKitten { return "wizard.goal.kitten" }
+        if reproduction != .none { return "wizard.goal.repro" }
+        guard let bcs else { return "wizard.goal.noBcs" }
+        let score = Double(bcs)
+        if score <= EnergyModel.Bcs.referMax { return "wizard.goal.low" }
+        if score >= EnergyModel.Bcs.overweightMin { return "wizard.goal.over" }
+        return score == EnergyModel.Bcs.gainOnly ? "wizard.goal.under" : "wizard.goal.ideal"
+    }
     private func result(for cat: Cat) -> CatResult? {
-        guard weightValid, invalidFields.isEmpty else { return nil }
+        // The estimate does not depend on the target: text in the target field that is not a number yet must not take the
+        // summary (and with it that very field) off the screen. Create stays disabled while any field is invalid.
+        guard weightValid, invalidFields.subtracting(["manual-target"]).isEmpty else { return nil }
         return store.calculate(store.plan.with(cat))?.cats.first { $0.id == cat.id }
     }
     private var validationError: String? {
@@ -84,9 +101,12 @@ struct AddCatWizard: View {
     }
     private var index: Int { steps.firstIndex(of: step) ?? 0 }
     /// As the web wizard: a kitten or a pregnant or nursing cat is fed to maintain (the engine ignores the goal there).
-    private var availableGoals: [Goal] {
+    private var isKittenAge: Bool {
         let months = ((try? Estimator.ageInDays(draft.profile, asOf: asOf)) ?? nil).map { $0 / EnergyModel.Units.daysPerMonth }
-        if let months, months < EnergyModel.Age.kittenMaxMonths { return [.maintain] }
+        return months.map { $0 < EnergyModel.Age.kittenMaxMonths } ?? false
+    }
+    private var availableGoals: [Goal] {
+        if isKittenAge { return [.maintain] }
         if reproductionRelevant, draft.profile.reproduction.status != .none { return [.maintain] }
         let bcs = draft.profile.bcs ?? 0
         return Goal.allCases.filter { $0 == .maintain || ($0 == .loss && Double(bcs) >= EnergyModel.Bcs.overweightMin)
@@ -99,7 +119,10 @@ struct AddCatWizard: View {
     }
     private var finalCat: Cat? {
         if choice == .estimate, canUseEstimate, let estimate = estimateResult?.estimate, let start = estimate.startKcal {
-            return cat(target: targetKcal(from: start, floor: estimate.floorKcal), source: .provisional)
+            var adopted = cat(target: targetKcal(from: start, floor: estimate.floorKcal), source: .provisional)
+            // As "Use estimate" in the editor (ENGINE.md D3): the BCS-estimated ideal weight is stored with the target.
+            if let ibw = estimate.idealWeightToStore { adopted.profile.idealWeightKg = ibw; adopted.profile.idealWeightSource = .estimate }
+            return adopted
         }
         guard let target = manualTarget, (EnergyModel.Limits.kcalMin...EnergyModel.Limits.kcalMax).contains(target) else { return nil }
         return cat(target: target, source: manualSource)
@@ -175,12 +198,12 @@ struct AddCatWizard: View {
             Button(l.t("wizard.back")) { if index > 0 { step = steps[index - 1] } }.disabled(index == 0)
             if step == .summary {
                 Button(l.t("wizard.create")) { create() }
-                    .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                    .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                     .keyboardShortcut(.defaultAction)
                     .disabled(finalCat == nil || !invalidFields.isEmpty)
             } else {
                 Button(l.t("wizard.next")) { if index + 1 < steps.count { step = steps[index + 1] } }
-                    .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                    .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canAdvance)
             }
@@ -323,7 +346,7 @@ struct AddCatWizard: View {
                 ForEach(1...9, id: \.self) { score in Text("\(score): \(l.bcsDescription(score))").tag(Int?.some(score)) }
             }
             .pickerStyle(.radioGroup)
-            if let years = ageYears, years >= EnergyModel.Age.mcsRequiredMinYears {
+            if Self.asksMuscle(ageYears: ageYears) {
                 Picker(l.t("field.mcs"), selection: $draft.profile.mcs) {
                     Text(l.t("mcs.none")).tag(MuscleCondition?.none)
                     ForEach(MuscleCondition.allCases, id: \.self) { Text(l.mcs($0)).tag(MuscleCondition?.some($0)) }
@@ -379,7 +402,8 @@ struct AddCatWizard: View {
                 ForEach(availableGoals, id: \.self) { Text(l.goal($0)).tag($0) }
             }
             .pickerStyle(.radioGroup)
-            if availableGoals.count == 1 { Text(l.t("wizard.goalOnlyMaintain")).font(.callout).foregroundStyle(Theme.muted) }
+            Text(l.t(Self.goalReasonKey(isKitten: isKittenAge, reproduction: draft.profile.savedReproduction.status, bcs: draft.profile.bcs)))
+                .font(.callout).foregroundStyle(Theme.muted)
         }
         .formStyle(.grouped).scrollDisabled(true)
     }
@@ -399,13 +423,13 @@ struct AddCatWizard: View {
                         Picker(l.t("field.food"), selection: meal.foodId) {
                             ForEach(store.plan.foods) { food in Text(food.name).tag(food.id) }
                         }
-                        NumberEntry(label: l.t("field.gramsEaten"), key: row.id, value: meal.grams, invalidFields: $invalidFields)
+                        NumberEntry(label: l.t("field.gramsEaten"), key: "meal-\(row.id)", value: meal.grams, invalidFields: $invalidFields)
                             .frame(width: 140)
                         Button(l.t("common.remove"), role: .destructive) { draft.meals.removeAll { $0.id == row.id } }
                             .buttonStyle(.borderless).accessibilityLabel("\(l.t("common.remove")) \(row.label)")
                     }
                     if !Self.gramsInRange(row.grams) {
-                        Text(l.t("wizard.gramsRange", ["max": l.num(EnergyModel.Limits.mealGramsMax)])).font(.caption).foregroundStyle(Theme.alert)
+                        Text(l.t("wizard.gramsRange", ["max": l.plain(EnergyModel.Limits.mealGramsMax)])).font(.caption).foregroundStyle(Theme.alert)
                     }
                 }
                 Button(l.t("editor.addMeal"), systemImage: "plus") {
@@ -445,6 +469,9 @@ struct AddCatWizard: View {
                         Text(l.t("wizard.ownTarget")).tag(TargetChoice.manual)
                     }
                     .pickerStyle(.radioGroup).labelsHidden()
+                    if choice == .estimate, canUseEstimate, let ibw = e.idealWeightToStore {
+                        Text(l.t("wizard.storesIdeal", ["kg": l.kg(ibw)])).font(.caption).foregroundStyle(Theme.muted)
+                    }
                     if choice == .manual || !canUseEstimate { manualTargetFields }
                 }
                 .stickerCard()
@@ -534,7 +561,7 @@ struct QuickAddCatView: View {
                 if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert) }
                 HStack {
                     Button(l.t("wizard.create")) { create() }
-                        .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                        .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                         .disabled(!invalidFields.isEmpty || weight == nil || target == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
                     Button(l.t("common.cancel")) { dismiss() }
                 }

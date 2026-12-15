@@ -100,16 +100,23 @@ enum QuitPrompt: Equatable {
 
 /// Import and export open their dialogs from the main window, so these commands bring the window back first;
 /// with the window closed the dialog would otherwise appear only when the window is reopened.
+/// While any sheet is attached to a window (an editor, the guided setup, a confirmation, an open or save panel) they only
+/// beep: a panel cannot open beneath a sheet, the request would stay pending, and an export would leave out what an editor
+/// sheet holds. The sheet is finished or cancelled first. The menu itself stays enabled under a window sheet.
 private struct FileCommands: View {
     let store: PlanStore
     let l: L10n
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button(l.t("menu.import")) { openWindow(id: "main"); store.showImport = true }
+        Button(l.t("menu.import")) { run { store.showImport = true } }
             .keyboardShortcut("o", modifiers: .command)
-        Button(l.t("menu.exportJSONLong")) { openWindow(id: "main"); store.prepareExport(.json) }
+        Button(l.t("menu.exportJSONLong")) { run { store.prepareExport(.json) } }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-        Button(l.t("menu.exportCSVLong")) { openWindow(id: "main"); store.prepareExport(.csv) }
+        Button(l.t("menu.exportCSVLong")) { run { store.prepareExport(.csv) } }
+    }
+    private func run(_ action: () -> Void) {
+        guard !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else { NSSound.beep(); return }
+        openWindow(id: "main"); action()
     }
 }
 

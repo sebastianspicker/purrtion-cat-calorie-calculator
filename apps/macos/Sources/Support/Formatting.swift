@@ -16,6 +16,15 @@ func targetKcal(from value: Double, floor: Double?) -> Double {
     return min(EnergyModel.Limits.kcalMax, max(EnergyModel.Limits.kcalMin, raised))
 }
 
+extension EnergyEstimate {
+    /// ENGINE.md D3: adopting a weight-loss estimate that rests on an ideal weight estimated from the body condition score
+    /// stores that ideal weight too (as "my estimate"), so it stays fixed while the cat loses weight. Nil for any other estimate.
+    var idealWeightToStore: Double? {
+        guard equation == .weightLossAaha, let ideal = idealWeight, ideal.source == .bcsEstimate else { return nil }
+        return (ideal.kg * 100).rounded() / 100
+    }
+}
+
 /// What "Next weigh-in" shows, as on the website (apps/web/src/pages/cat.ts): no weigh-in dated today or earlier means the log
 /// has not started; a date that is today or past is due now; one day ahead is "tomorrow"; otherwise the date.
 enum NextWeighIn: Equatable {

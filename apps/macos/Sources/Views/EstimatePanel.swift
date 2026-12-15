@@ -115,7 +115,7 @@ struct EstimateSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(reference ? l.t("estimate.referenceValue") : l.t("estimate.start")).font(.caption).foregroundStyle(Theme.muted)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(l.int(start)).bigNumber()
+                    Text(l.int(targetKcal(from: start, floor: e.floorKcal))).bigNumber() // the figure the "Use" button offers
                     Text(l.t("unit.kcalPerDay")).foregroundStyle(Theme.muted)
                 }
                 Text(l.t("estimate.rangeText", ["low": l.int(low), "high": l.int(high)])).font(.callout).monospacedDigit()
@@ -126,7 +126,7 @@ struct EstimateSection: View {
         if showsComparison, let comparison = e.comparison { comparisonView(comparison) }
         if let useEstimate, e.status == .ok, let start = e.startKcal, targetKcal(from: start, floor: e.floorKcal) != cat.targetKcal {
             Button(l.t("estimate.useAsTarget", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))]), systemImage: "pawprint", action: useEstimate)
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
         }
         if !e.notes.isEmpty {
             VStack(alignment: .leading, spacing: 6) {

@@ -131,7 +131,7 @@ struct FoodEditorView: View {
             }
             HStack {
                 Button(existing ? l.t("food.save") : l.t("food.create")) { if save() { dismiss() } }
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 .disabled(!invalidFields.isEmpty || validationError != nil)
                 Button(l.t("common.cancel")) { dismiss() }
                 if existing {

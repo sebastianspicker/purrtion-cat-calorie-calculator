@@ -145,9 +145,7 @@ struct CatEditorView: View {
     private var useEstimateMessage: String {
         guard let e = pendingEstimate else { return "" }
         var text = targetIsVeterinarian ? l.t("confirm.vetFirst") : l.t("confirm.useEstimate.message")
-        if storesEstimatedIdealWeight(e), let ibw = e.idealWeight {
-            text += "\n\n" + l.t("confirm.useEstimate.storesIdeal", ["kg": l.kg(ibw.kg)])
-        }
+        if let ibw = e.idealWeightToStore { text += "\n\n" + l.t("confirm.useEstimate.storesIdeal", ["kg": l.kg(ibw)]) }
         return text
     }
     private var suggestionMessage: String {
@@ -157,18 +155,11 @@ struct CatEditorView: View {
         if s.action == .switchToMaintenance { text += "\n\n" + l.t("confirm.suggestion.goal") }
         return text
     }
-    /// Adopting a weight-loss estimate based on a BCS-estimated ideal weight also stores that ideal weight as "my estimate".
-    private func storesEstimatedIdealWeight(_ e: EnergyEstimate) -> Bool {
-        e.equation == .weightLossAaha && e.idealWeight?.source == .bcsEstimate
-    }
     private func applyEstimate(_ e: EnergyEstimate) {
         guard let start = e.startKcal else { return }
         draft.targetKcal = targetKcal(from: start, floor: e.floorKcal)
         draft.targetSource = .provisional
-        if storesEstimatedIdealWeight(e), let ibw = e.idealWeight {
-            draft.profile.idealWeightKg = (ibw.kg * 100).rounded() / 100
-            draft.profile.idealWeightSource = .estimate
-        }
+        if let ibw = e.idealWeightToStore { draft.profile.idealWeightKg = ibw; draft.profile.idealWeightSource = .estimate }
         pendingEstimate = nil
     }
     private func applySuggestion(_ s: Suggestion) {
@@ -195,7 +186,7 @@ struct CatEditorView: View {
                 Button(l.t("editor.save")) {
                     do { try commit() } catch { self.error = l.error(error) }
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!invalidFields.isEmpty || !hasChanges || approxAgeMissing || pendingWeighIn != nil)
                 Button(l.t("editor.discard")) { confirmDiscard = true }
@@ -447,7 +438,7 @@ struct CatProfileForm: View {
                     Picker(l.t("field.food"), selection: meal.foodId) {
                         ForEach(plan.foods) { food in Text(food.name).tag(food.id) }
                     }
-                    NumberEntry(label: l.t("field.gramsEaten"), key: row.id, value: meal.grams, invalidFields: $invalidFields)
+                    NumberEntry(label: l.t("field.gramsEaten"), key: "meal-\(row.id)", value: meal.grams, invalidFields: $invalidFields)
                     Button(l.t("editor.removeMeal"), role: .destructive) { draft.meals.removeAll { $0.id == row.id } }
                         .font(.caption).accessibilityLabel("\(l.t("editor.removeMeal")) \(row.label)")
                 }

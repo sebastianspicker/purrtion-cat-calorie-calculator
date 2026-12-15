@@ -170,7 +170,7 @@ struct EnergyRuler: View {
     private var rows: [Row] {
         var rows: [Row] = []
         if let t = data.targetKcal { rows.append(Row(key: "target", label: l.t("ruler.target"), value: l.kcalPerDay(t))) }
-        if let s = data.startKcal { rows.append(Row(key: "start", label: l.t("ruler.start"), value: l.kcalPerDay(s))) }
+        if let s = data.startKcal { rows.append(Row(key: "start", label: l.t("ruler.start"), value: l.kcalPerDay(targetKcal(from: s, floor: data.floorKcal)))) }
         if let lo = data.lowKcal, let hi = data.highKcal {
             rows.append(Row(key: "range", label: l.t("ruler.range"), value: l.t("range.kcal", ["low": l.int(lo), "high": l.int(hi)])))
         }

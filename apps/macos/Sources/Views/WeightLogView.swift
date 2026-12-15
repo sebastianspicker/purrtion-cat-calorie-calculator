@@ -70,7 +70,7 @@ struct WeightLogView: View {
                     guard weightIsValid else { return }
                     if replacesEntry { confirmReplace = true } else { addWeighIn() }
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 .disabled(!weightIsValid || !invalidFields.isEmpty || (cat.weightLog.count >= EnergyModel.Limits.weighInsPerCat && !replacesEntry))
                 .confirmationDialog(l.t("weights.replaceTitle"), isPresented: $confirmReplace, titleVisibility: .visible) {
                     Button(l.t("weights.replaceButton")) { addWeighIn() }
@@ -157,11 +157,11 @@ struct WeightLogView: View {
                     let suggestedKcal = targetKcal(from: kcal, floor: result?.estimate.floorKcal)
                     Text(l.t("trend.suggested", ["kcal": l.int(suggestedKcal)])).font(.callout).monospacedDigit()
                     Button(l.t("trend.apply"), systemImage: "pawprint") { onApplySuggestion(s) }
-                        .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                        .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                         .disabled(suggestedKcal == cat.targetKcal && !(s.action == .switchToMaintenance && cat.goal != .maintain))
                 } else if s.action == .switchToMaintenance, cat.goal != .maintain {
                     Button(l.t("trend.switchGoal"), systemImage: "pawprint") { onApplySuggestion(s) }
-                        .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                        .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 }
             }
             .padding(10)
