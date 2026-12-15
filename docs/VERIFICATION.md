@@ -166,8 +166,10 @@ The run did not test downloads or OS print dialogs.
   round-4 section at the end).
 - The CI workflow (`ci.yml`) passed in every job for the first time on 2026-12-15; all earlier
   runs failed in one job or the other. The Pages workflow last deployed on 2026-10-18.
-- The SwiftUI app's windows, menus and dialogs: no automated test drives them, and no dated,
-  systematic check by hand is recorded here. No notarised, universal or Intel binary exists.
+- The SwiftUI app's windows, menus and dialogs: no test in the repository drives them. One
+  dated pass with UI automation is recorded in the round-4 section at the end (2026-12-15); it
+  found that the food editor did not open, and it could not see the close and quit questions. No
+  check by a person is recorded. No notarised, universal or Intel binary exists.
 - Opening the zipped app on a second Mac (the Gatekeeper steps in the README), and running it on
   macOS 14 or 15: every recorded run was on the owner's current system.
 - The website's file download (Export JSON, Export CSV, the two backup exports): the unit tests
@@ -644,11 +646,65 @@ jobs passed. It is the first run of this workflow in which every job passed.
 This is the first run of the current code in Firefox, in WebKit on Linux, on Python 3.12 and
 with the Swift 6.1 compiler.
 
+### The Mac app, driven with UI automation (2026-12-15)
+
+The staged release app was started and operated through macOS accessibility and screenshots (a
+desktop-control tool, by Claude with the owner's approval), on the owner's Mac with macOS 27.2,
+in three passes. Nothing was saved: every sheet was cancelled, and `plan.json` had the same
+checksum before and after. It is the first recorded look at the running Mac app.
+
+**Defect found and fixed.** In the builds of `e5bac2a` and `110e968`, "Add food" and "Edit" in
+the Food library did nothing: the food editor never opened. "Reset to sample plan" did not show
+its confirmation either. The state behind these presentations was read only by the `.sheet` or
+`.confirmationDialog` modifier and not by the view's `body`; a build in which `body` reads the
+state opens them (for the food editor: four builds with the read and two without, same clicks;
+for the reset: one build each). The sheets of the
+window's root view (guided setup, quick add, activities) and the dialogs inside a sheet were
+not affected. Why SwiftUI needs the read here is not known. The fix is one helper,
+`presentationTrigger`, applied to every sheet and dialog of the detail pages: food editor,
+reset, remove cat, discard edits, use the estimate, apply a suggestion, replace a weigh-in, and
+delete food. No unit test can catch this; a new sheet or dialog has to be opened once in the
+running app.
+
+Seen working on the fixed build: "Add food" (repeatedly) and "Edit" open the editor; the
+confirmations of "Reset to sample plan" and "Remove cat" come up and Escape cancels them. The
+other four dialogs carry the same fix and were not opened.
+
+| Area | Result |
+| --- | --- |
+| Food editor: 351 kJ/100g to kcal and back shows 351, also by way of the analysis source | pass |
+| Food editor: text that is no number shows its error and disables the unit menu until corrected | pass |
+| Food editor: an analysis starts empty ("Not set"), lists what is open, Create disabled; wet food without moisture shows the hint and no figure; with moisture 80 the computed energy appears (89,4 kcal/100 g for 10/5/1/2) | pass |
+| Food editor: label source takes the current computed value (121,8 after fat 10, not 89,4) on a food without an earlier label value; a typed label value is restored instead, as designed | pass |
+| Food editor: moisture 0 survives dry → wet → dry; Escape closes the sheet without a question | pass |
+| Existing food with an analysis: cleared fat disables Save with the message, typing it again or typing 0 enables Save | pass |
+| Cat editor: unparsed weight text, then a click on another cat or ⌘Q: the app asks Save / Discard / Cancel; Discard restores the value | pass |
+| Cat editor: `3S` in a meal's grams and `3,5 kg` in the weight log show the error, block Save and the tab switch | pass |
+| Daily plan: one amount per balance food under "Prepare today", no total of the fixed meals | pass |
+| Weight log: the date shows today; an empty log says "Weigh today to start the log" | pass |
+| Guided setup: sex on the name step, age 35 refused, a name over 120 characters refused, the goal sentences for BCS 2 and 5, `250x` as own target blocks Create, 3500 shows the range note, meals are numbered with the first free number | pass |
+| Quick add: the source menu offers owner and veterinarian only | pass |
+| Estimate panel: the big number equals the number in "Use … kcal/day as target"; the legend's floor is a whole number; "floor" and "Untergrenze" stand to the right of the dashed line | pass |
+| Icon picker: icons on white backing (light mode) | pass |
+| How it works: the line "ME fresh = 4P + 8.5F + 4 NFE" | pass |
+| Escape closes the Activities, Quick add and food sheets | pass |
+
+Not confirmed, because the tool cannot see or reach the element, which says nothing about the
+app: the question on ⌘W and on the red close button; the question on ⌘Q while a sheet is open
+(no question was seen and the app stayed open); "Why this number", which did not open.
+
+Not run: anything that saves, imports, exports or opens a file panel; Return as the default
+button of a sheet; the re-selection of "Use … kcal/day" after a medical flag is removed in the
+guided setup; ⌘O and ⇧⌘S while a sheet is open; recovery mode; a second
+copy of the app; dark mode; VoiceOver; German menus (one German screen was looked at for the
+ruler label, and the Settings window's title was English there).
+
 ### Not run
 
-- **The Mac app itself.** None of this round's Mac changes can be covered by a unit test except
-  the meal numbering; the checklist in the handoff note lists what to look at.
-- **The Pages workflow** on the new state (the "Check scaffold" workflow has run, see above).
+- **The Mac app by a person.** The automated look above covers what it lists and no more; the
+  checklist in the handoff note names the rest.
+- **The Pages workflow** on the new state. It is started once this branch is on `main`; its
+  result is not recorded here.
 - **Print previews, a phone, dark mode on screen.** The changes to the printed plan, the dialog
   height on a phone and the icon picker in dark mode follow from reading the stylesheet.
 

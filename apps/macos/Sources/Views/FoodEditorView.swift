@@ -77,6 +77,7 @@ struct FoodEditorView: View {
         .onChange(of: invalidFields) { error = ""; syncUnsaved() } // as the cat editor: a corrected field must not keep a message about it
         .onChange(of: unentered) { error = "" } // typing 0 into an open field leaves the draft as it is, and the message must still go
         .onDisappear { store.unsaved.release(Self.owner) }
+        .presentationTrigger(confirmDelete)
         .confirmationDialog(l.t("food.deleteTitle"), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(l.t("food.delete"), role: .destructive) {
                 var plan = store.plan; plan.foods.removeAll { $0.id == draft.id }

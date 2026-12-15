@@ -66,6 +66,7 @@ struct MethodView: View {
             .font(.callout).padding(28).frame(maxWidth: 1000, alignment: .leading)
         }
         .background(Theme.paper)
+        .presentationTrigger(showReset)
         .confirmationDialog(l.t("method.resetTitle"), isPresented: $showReset, titleVisibility: .visible) {
             Button(l.t("method.reset"), role: .destructive) { do { try store.reset() } catch { store.errorMessage = l.error(error) } }
             Button(l.t("common.cancel"), role: .cancel) { }

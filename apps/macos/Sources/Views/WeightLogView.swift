@@ -43,6 +43,7 @@ struct WeightLogView: View {
             }
             .padding(20)
         }
+        .presentationTrigger(confirmReplace)
     }
 
     private var replacesEntry: Bool { cat.weightLog.contains { $0.date == ISODate.string(newDate) } }

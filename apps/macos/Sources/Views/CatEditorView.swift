@@ -104,6 +104,7 @@ struct CatEditorView: View {
         .onChange(of: ageMode) { error = "" }
         .onChange(of: pendingWeighIn) { error = ""; syncUnsaved() }
         .onDisappear { store.unsaved.release(draft.id) }
+        .presentationTrigger([confirmDelete, confirmDiscard, pendingEstimate != nil, pendingSuggestion != nil])
         .confirmationDialog(l.t("confirm.useEstimate.title"), isPresented: Binding(
             get: { pendingEstimate != nil }, set: { if !$0 { pendingEstimate = nil } }), titleVisibility: .visible) {
             if let e = pendingEstimate, let start = e.startKcal {

@@ -23,6 +23,7 @@ struct FoodLibraryView: View {
             .padding(26)
         }
         .background(Theme.paper)
+        .presentationTrigger(editing?.id)
         .sheet(item: $editing) { food in FoodEditorView(store: store, initial: food) }
     }
 

@@ -416,6 +416,6 @@ In the order a newcomer would read it:
 | [apps/web/src/wizard.ts](../apps/web/src/wizard.ts) | Guided setup with Professor Purr. |
 | [apps/web/src/i18n.ts](../apps/web/src/i18n.ts) | English and German UI strings. |
 | [packages/swift-core/Sources/PurrtionCore/](../packages/swift-core/Sources/PurrtionCore/) | Swift engine; same responsibilities as `packages/core`. |
-| [apps/macos/Sources/](../apps/macos/Sources/) | SwiftUI app: `App/`, `Stores/PlanStore.swift`, `Views/`, `Support/`. |
+| [apps/macos/Sources/](../apps/macos/Sources/) | SwiftUI app: `App/`, `Stores/PlanStore.swift`, `Views/`, `Support/`. A sheet or dialog of a detail page needs `presentationTrigger` (`Support/PresentationTrigger.swift`), or it does not open; only the running app shows that. |
 | [script/](../script/) | Build, dev server, code generation, Mac build, source ZIP. |
 | [packages/core/test/](../packages/core/test/), [apps/web/test/](../apps/web/test/), [packages/swift-core/Tests/](../packages/swift-core/Tests/), [tests/](../tests/) | Node tests, Swift tests, browser smoke test. |
