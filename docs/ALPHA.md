@@ -19,9 +19,12 @@ Nothing in Purrtion is veterinary advice. See the disclaimer in the [README](../
   less often, and older browsers not at all. The footer shows the version and build you are
   running.
 - **Mac app:** macOS 14 or later on a Mac with Apple silicon. This alpha has no build for Intel
-  Macs. The app is not notarised, so macOS asks you to allow it once; the steps are in the README
-  under [Share the app with testers](../README.md#share-the-app-with-testers). Settings (⌘,)
-  shows the version and build.
+  Macs. Download the zip from the newest pre-release on the repository's
+  [Releases page](https://github.com/sebastianspicker/purrtion-cat-calorie-calculator/releases);
+  the release notes give its SHA-256 checksum (`shasum -a 256 <file>` prints it for your
+  download). The app is not notarised, so macOS asks you to allow it once; the steps are in the
+  README under [Share the app with testers](../README.md#share-the-app-with-testers). Settings
+  (⌘,) shows the version and build.
 
 Both start with an example household of five cats. Its dates are set relative to the day you
 open it, so the kitten is four months old and the last weigh-in is from today. Change anything
@@ -63,8 +66,14 @@ Mac app:
 1. **File → Export plan as JSON…** saves the plan; **File → Import plan…** loads one and replaces
    the current plan.
 2. Each import or reset first copies the current file to `plan-backup-….json` in
-   `~/Library/Application Support/Purrtion/` (the five newest are kept). To go back, import one of
-   those files.
+   `~/Library/Application Support/Purrtion/` (the five newest are kept; importing the plan that
+   is already loaded makes no new copy). To go back, import one of those files. The Library
+   folder is hidden in the file panel: press ⇧⌘G there and paste the path, which Settings (⌘,)
+   also shows.
+3. If the app says the saved data could not be read, it shows the example household and leaves
+   your file alone. An export then holds the example, not your data. Your file is `plan.json` in
+   the same folder; a reset or an import first copies it to `plan-recovery-….json`, which is
+   never deleted by the app.
 
 To move a plan between the website and the Mac app, export it on one side and import it on the
 other.

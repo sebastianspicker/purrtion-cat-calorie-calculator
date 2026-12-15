@@ -575,5 +575,8 @@ Notes:
 They are rejected now (§1), so a plan read from storage or from a file is repaired before it is
 validated: a separator becomes a line feed in a note and a space in a name or label, a C1 control
 is dropped, and half a surrogate pair (web only; it cannot exist in a Swift string) becomes U+FFFD.
+A file that holds such a half as a JSON escape (`"\ud800"`, as older web builds exported it) is
+therefore repaired by the website but refused by the Mac app, whose JSON decoder rejects the
+escape; re-exporting the plan from the website gives a file the Mac app reads.
 Otherwise such a plan would open in recovery mode. Text typed into an editor is not repaired: the
 editor shows the validator's message. (`repairLegacyText`, `Plan.repairingLegacyText`.)

@@ -973,7 +973,7 @@ current (window-mean) weight, which shrinks as the cat loses: at 0.5-1 % of curr
 Protein, typical tier: FEDIAF scaling $k_{\text{actual}} = 167.2 / 4.615^{0.67} = 60.0$ → ≥ 104.2 g/1000 kcal; plus ≥5 g/kg IBW = 23.1 g/day = **138.0 g/1000 kcal**.
 The wet food (100.8 g/1000 kcal) would give 168.4 g food and 16.8 g protein/day (3.6 g/kg IBW): fails both; recommend a veterinary weight-loss diet.
 Treats ≤10 % (16.7 kcal). Re-check every 2 weeks; reassess the stored IBW with the veterinarian when BCS reaches 6 or 5.
-(The repo's sample 220 kcal equals $\mathrm{RER}(4.6) = 219.9$, i.e. 100 % rather than 80 % of ideal-weight RER if IBW is 4.6 kg.)
+(The 220 kcal of the first sample household, now the fixture of the browser smoke test, equals $\mathrm{RER}(4.6) = 219.9$, i.e. 100 % rather than 80 % of ideal-weight RER if IBW is 4.6 kg.)
 
 **C. 4-month kitten, 2.0 kg, expected adult 4.0 kg, intact.**
 $p = 0.5$; $f = 1.674$; $\mathrm{ME} = 100 \times 2^{0.67} \times 1.674 = 266.3$ kcal/day (133 kcal/kg); $t = 0$. FEDIAF band at 4.0 months (interpolated
@@ -1007,10 +1007,10 @@ a growth/reproduction diet; weigh the queen weekly; wean kittens from 4-6 weeks.
    that FEDIAF and NRC use for cat maintenance (FEDIAF: 0.67 "has recently been confirmed to be more accurate than 0.75"); the engine uses 0.75 only for RER-based plans.
 3. The linked Merck page gives **MER factors** (neutered $1.2 \times \mathrm{RER}$, intact 1.4, obesity-prone 1.0, kitten 2.5). For a 4 kg neutered cat $1.2 \times \mathrm{RER}$ (238 kcal) is 25 % higher than
    FEDIAF 189.9 kcal and the AAHA box range 1.2-1.4. The engine should state which of these is used and show the others as a reference.
-4. The sample "weight-loss cat, 6 kg, 220 kcal target" is 82 % of **current-weight** RER (268.4) – but AAHA bases $0.8 \times \mathrm{RER}$ on **ideal** weight, so for a BCS 8 cat (IBW about
+4. The first sample household (the v1 sample, now the fixture of the browser smoke test) had a "weight-loss cat, 6 kg, 220 kcal target", which is 82 % of **current-weight** RER (268.4) – but AAHA bases $0.8 \times \mathrm{RER}$ on **ideal** weight, so for a BCS 8 cat (IBW about
    4.6 kg) 220 kcal is **100 %** of ideal RER, 25 % above AAHA's starting energy (176) and 32 % above the engine's typical-tier start (167). For a BCS 6/7 cat of 6 kg (IBW 5.5/5.0) it would be
    $0.88\text{–}0.94 \times \mathrm{RER}(\mathrm{IBW})$. The sample is explicitly labelled an assumption, so no change is required, but any engine-generated weight-loss target must use IBW.
-5. Sample "maintenance cat 5.5 kg, 270 kcal": FEDIAF neutered 235 kcal (115 %); NRC active 313; inside the literature band, no problem. "Weight-gain cat 4.2 kg, 270 kcal": 270/196 = 138 % of FEDIAF neutered MER;
+5. The same first sample's "maintenance cat 5.5 kg, 270 kcal": FEDIAF neutered 235 kcal (115 %); NRC active 313; inside the literature band, no problem. "Weight-gain cat 4.2 kg, 270 kcal": 270/196 = 138 % of FEDIAF neutered MER;
    a gain plan per section 7.3 would be 216-235 kcal; sample is outside but plausible for an underweight cat – the engine should flag BCS <4.
 6. The 10 % "general guidance": correct, from AAHA 2014/2021. The doc cites the AAHA prevention page [AAHA] for it; the 2021 PDF text is the primary location (page 158). The app counts
    complementary foods toward the 10 % limit: consistent with AAHA's "complete and balanced food ≥90 %".

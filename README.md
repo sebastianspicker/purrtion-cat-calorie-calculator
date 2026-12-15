@@ -108,7 +108,7 @@ Browser data belongs to the site's origin. Changing the domain or repository nam
 
 ### Mac app
 
-Requires macOS 14 or later and a Swift 6 toolchain with a macOS SDK (Xcode 16 or later). Node.js is not needed.
+The app runs on macOS 14 or later. Building it needs a Swift 6 toolchain with a macOS SDK (Xcode 16 or later, which itself needs macOS 14.5 or later). Node.js is not needed.
 
 ```sh
 ./script/build_and_run.sh                 # build, stage dist/Purrtion.app, launch
@@ -127,7 +127,10 @@ Without a Developer ID certificate the app can only be ad-hoc signed, so macOS b
    ```sh
    CONFIGURATION=release ./script/build_and_run.sh --build-only
    ditto -c -k --keepParent dist/Purrtion.app "Purrtion-$(uname -m).zip"
+   shasum -a 256 Purrtion-*.zip
    ```
+
+   For a tagged release, put the tag in the name (for example `Purrtion-v0.1.0-alpha.1-arm64.zip`), attach the zip to a pre-release on the repository's Releases page, and give the checksum and the build id (Settings shows it in the app) in the release notes: the app itself shows version 0.1.0 for every alpha, so the build id is what tells two alphas apart. This is done by hand; no workflow builds or uploads the app.
 
    The build runs only on the architecture it was made on, and `uname -m` names the zip after the Mac that built it (`arm64` for Apple silicon). No Intel build has been made or tried; the alpha is for Apple silicon Macs.
 2. The tester unzips the file, moves `Purrtion.app` to Applications and opens it. macOS 15 and later says that Apple could not verify the app is free of malware; choose **Done**. (Control-clicking and choosing **Open** no longer bypasses this on macOS 15. On macOS 14 the message says the developer cannot be verified; the next step works there too.)

@@ -283,14 +283,18 @@ A future schema needs an explicit migration and new golden cases, not field gues
 | Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the "How it works" page exports it. Never overwrites `.recovery`. |
 | Browser language | `purrtion.locale` | `en` or `de`; otherwise the browser language, German if it starts with "de". |
 | Browser theme | `purrtion.theme` | `light` or `dark`; absent means "match the system". |
-| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest; a plan that only reached memory is backed up too). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
+| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest, each dated when it was made; a plan that only reached memory is backed up too; replacing the file with the plan it already holds makes no copy). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
 | Mac language | the app's preferences (UserDefaults) | English, German or "System". |
 
-A `storage` event from another tab reloads the plan when there are no unsaved edits. A page
-restored from the back/forward cache gets no such event, so it compares on `pageshow`
-(`PlanStore.checkMissed`). With
-unsaved edits the in-memory plan is kept and a conflict notice is shown; saving then overwrites
-the other tab's change (no merge). Unreadable data written elsewhere enters recovery mode.
+A `storage` event from another tab reloads the plan when there are no unsaved edits. The store
+acts on what storage holds at that moment, not on the value the event carries
+(`PlanStore.storageEvent`): an event queued while this tab was writing an import or a reset
+carries an older plan. A page restored from the back/forward cache gets no such event, so it
+compares on `pageshow` (`PlanStore.checkMissed`). With unsaved edits the in-memory plan is kept
+and a conflict notice is shown; saving then overwrites the other tab's change (no merge). A
+change that was committed but did not reach storage (a save refused after a missed change, a
+failed write, an edit in recovery mode) counts as unsaved edits for this purpose until it is
+saved or explicitly discarded. Unreadable data written elsewhere enters recovery mode.
 
 A plan that is imported or loaded (browser storage, `plan.json`) has its values rounded to what the
 editors accept (`roundToEditorPrecision` / `Plan.roundedToEditorPrecision`): weights 3 decimals,

@@ -168,7 +168,11 @@ The run did not test downloads or OS print dialogs.
   the other, see the 2026-12-15 section. The Pages workflow has deployed (last on 2026-10-18).
 - The SwiftUI app's windows, menus and dialogs: no automated test drives them, and no dated,
   systematic check by hand is recorded here. No notarised, universal or Intel binary exists.
-- Opening the zipped app on a second Mac (the Gatekeeper steps in the README).
+- Opening the zipped app on a second Mac (the Gatekeeper steps in the README), and running it on
+  macOS 14 or 15: every recorded run was on the owner's current system.
+- The website's file download (Export JSON, Export CSV, the two backup exports): the unit tests
+  cover the exported text, and no automated test clicks the buttons. ALPHA.md names Export JSON
+  as the way to back up a plan, so it is worth one check by hand before the first release.
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 
@@ -367,3 +371,121 @@ not in a step of the test.
   symlinked `plan.json` on the Mac gets no copy of an external change; whether Foundation and
   JavaScript resolve duplicate JSON keys the same way.
 - Import-file errors and CSV headers are English only (ROADMAP.md).
+
+## Audit round 3 — 2026-12-15
+
+Scope: a third read of the whole repository in ten read-only slices, cut differently again (the
+round-2 changes re-read for regressions, in two slices; the TypeScript engine run with about
+700,000 generated inputs against the rules of ENGINE.md; three features traced through both apps
+from input to stored file: profile, estimate and weight log; foods and portions; everything that
+reads or writes a plan; accessibility of both apps, with every colour pair computed; all texts
+proofread in English and German; the tests themselves, by mutating the engine; release material
+as an outsider reads it), the fixes for its findings on branch `audit/2026-12-15-round3`, and two
+review passes over those fixes. Base: `f5a4843`.
+
+### What it found
+
+No difference between the engines and no rule of ENGINE.md broken: the generated runs (estimates,
+trend, allocation, nutrition, validation round trips, dates) matched the audit slice's own
+implementation of each rule in every case, including every limit tested exactly at, just below
+and just above. The defects were in the layers around the engine:
+
+- **The Mac food editor stored analysis values nobody had entered.** Switching the analysis on
+  filled every field with 0, which is a valid value, so Save was enabled. A wet food saved that
+  way at 0 % moisture was counted at about four times its energy, with no warning. The fields now
+  start empty and block Save until they are filled, as on the website.
+- **The website added the balance grams of different foods into one "total"** (518 g of kibble,
+  wet food and raw mix for the example household), against CALCULATIONS.md. The total is now
+  shown only when every cat has the same balance food.
+- **Four texts said something the code does not do.** The rapid-weight-change referral did not
+  say that its weekly limits apply to loss only; "weight loss is not indicated" blamed the body
+  condition score when the stored ideal weight was the cause; the weigh-in help claimed that any
+  weigh-in with a score updates the body condition score (only the newest does); the caption of a
+  stored ideal-weight estimate claimed a weight-loss plan. In German, two sentences of the Mac's
+  "How it works" page could be read as statements about the user ("Sie ändert Ihren Zielwert nie
+  von selbst").
+- **Website storage.** A change kept in memory because storage held unreadable data, or because
+  its write failed, was replaced by the next save of another tab; a refused save stayed "unsaved"
+  for ever when the other tab then stored the same plan; a storage event queued behind an import
+  or reset dialog put the other tab's older plan back on screen without storing it. The store now
+  protects every change that did not reach storage until it is saved or explicitly discarded, and
+  acts on what storage holds, not on the value an event carries.
+- **Mac backups.** A backup copy kept the date of the file it copied, so the copy of a restored,
+  old-dated `plan.json` was the first to be pruned; and importing the same file repeatedly pushed
+  the backup of the user's own plan out of the five that are kept.
+- **Tests.** Ten safety rules could be broken without any test or golden case failing (for
+  example: a chronic condition on a kitten, three of the four acute conditions, the neonate
+  limit, the floor on the weight-loss start, the floor on a suggested increase). Each now has a
+  test at its exact limit in both suites.
+
+Also fixed: the Mac editor saved a typed ideal weight without its source; a pasted weigh-in that
+never parsed did not block Save on the Mac (it now does, and the view cannot be switched while a
+number is marked); a goal-only suggestion claimed to change the target
+source; an emptied ideal weight kept its hidden "estimate" source on the website; the website
+kept a declared energy value beside an analysis source, where a stale value could block Save;
+the Mac's "How it works" page lacked the fresh-food equation; three Mac sheets ignored Return and
+Escape; the sticky Save bar could cover the focused field; the selected body condition score was
+invisible in forced-colours mode; the referral chip on the Mac was below 4.5:1; the status of a
+cat was missing from the Mac household card's VoiceOver label; the two apps coloured
+"reference only" and "more information needed" the opposite way round; a sparse array passed the
+TypeScript validator; the source archive shipped untracked files from a work tree whose
+repository lies elsewhere; ALPHA.md did not say where to get the Mac app.
+
+Audit claims checked and rejected: that `actions/setup-node@v7` might not exist (the tag exists),
+and that private vulnerability reporting might be off (it is enabled, as are issues).
+
+### Executed on the final state of the branch
+
+| Command | Result |
+| --- | --- |
+| `npm run check` | exit 0; 471 Node tests pass |
+| `swift test --disable-sandbox --build-system native` | exit 0; 147 tests, 0 failures |
+| `SWIFT_BUILD_FLAGS="--disable-sandbox --build-system native" CONFIGURATION=release ./script/build_and_run.sh --build-only` | exit 0; the staged app passes `codesign --verify --deep --strict` |
+| `python3 tests/test_source_archive.py` | OK, 3 tests |
+| `python3 -m py_compile tests/browser_smoke.py` | exit 0 |
+| `git diff --check` | exit 0 |
+
+The Swift commands ran with `CLANG_MODULE_CACHE_PATH` and `SWIFTPM_MODULECACHE_OVERRIDE` pointing
+into the sandbox's temporary folder, because the system's module cache was not writable there.
+The three new Swift tests of the file store and the encoder were also run against the code
+without their fixes, where all three fail.
+
+### Not run
+
+- **`tests/browser_smoke.py`**, in any browser (none in the sandbox). One step changed: the
+  bundled sample now shows one amount per balance food and no household total. Notices are now
+  filled one frame after a render; the test's assertions on them wait, so they are expected to
+  hold, but this and the other website changes of this round (page titles, the household panel,
+  the food form) have not been seen in a browser.
+- **The Mac app itself.** The food editor's empty analysis fields, the Return and Escape keys in
+  three sheets and the weigh-in field's error state are not covered by unit tests.
+- **The workflows on GitHub**, a build with Swift 6.1, and Firefox: as in round 2.
+
+### Left open
+
+- **Adopting a weight-loss estimate can move the estimate by 1 kcal.** The estimate is computed
+  from the ideal weight derived from the body condition score; adopting it stores that weight
+  rounded to 0.01 kg (ENGINE.md D3), and the next estimate is computed from the rounded weight.
+  In about 7 % of cases the start then differs by 1 kcal from the target just adopted (4.0 kg,
+  score 6: target 142, start 143), and the button offers 143. Computing the target from the
+  rounded weight in the apps would only move the 1 kcal to before the click; the clean fix is in
+  the engine (round the derived ideal weight before use), which changes golden cases and is the
+  owner's decision.
+- On the Mac, "I know the neuter date" starts with today's date, and switching the age mode
+  clears a birth date in the draft; the website keeps both until Save. The Mac shows the weight
+  chart from one weigh-in and draws the derived ideal weight, the website needs two weigh-ins and
+  draws only a stored one; the Mac gives the next weigh-in as a date, the website in days; a
+  referred cat's portions panel lists warnings on the website and activity portions on the Mac.
+- The printed start figure is capped at 3000 kcal while the range beside it is not (a nursing
+  queen above about 22 kg). `roundToEditorPrecision` leaves the activity shares unrounded when
+  rounding the analysis percentages of the same plan would make it invalid.
+- Website: a field's help text is inside its label and is read twice by a screen reader; wide
+  formulas cannot be scrolled by keyboard in Safari; the chart and ruler repeat their caption as
+  an accessible name. Mac: in dark mode the card shadow is light and the outline is at full
+  strength, and the reference band of the ruler is grey, not sky as DESIGN.md says.
+- The two apps still name several things differently in German (food list, "How it works",
+  activity, lifestyle levels, quick add, weigh-in on the Mac); the loading and no-JavaScript texts
+  of the website are English only.
+- Still untested: the life-stage labels at 1 and 7 years, the first day after neutering, lactation
+  week 3, and the delete guard of `build_and_run.sh`. The golden cases have no generator in
+  the repository: a change to their expected values can only be checked against the engines.

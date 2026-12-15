@@ -60,7 +60,9 @@ $$K_{\text{daily}} = K_{\text{fixed}} + X + G\, e_b$$
 `balanceGramsRounded` is the sum of the **per-cat rounded** containers, not the rounded sum of
 the exact values. `balanceByFood` lists, per balance food and in order of first appearance in
 `cats`, the exact grams and the sum of the per-cat rounded grams: this is what you weigh out per
-food. Cats with different balance foods therefore never add into one number.
+food. Cats with different balance foods therefore never add into one number: the apps show
+`balanceGramsRounded` as a household total only when every cat has the same balance food (the
+website), or not at all (the Mac app).
 
 ## Rounding and activities
 
