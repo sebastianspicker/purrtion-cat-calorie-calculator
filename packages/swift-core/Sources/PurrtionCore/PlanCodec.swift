@@ -20,8 +20,9 @@ public enum PlanCodec {
             let path = codingPath.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
             throw PlanError("\(path.isEmpty ? "file" : String(path.drop { $0 == "." })): invalid or missing value")
         }
-        try PlanValidator.validate(plan)
-        return plan
+        let repaired = plan.repairingLegacyText()
+        try PlanValidator.validate(repaired)
+        return repaired
     }
     public static func encode(_ plan: Plan) throws -> Data {
         try PlanValidator.validate(plan)
@@ -96,6 +97,36 @@ public enum PlanCodec {
 }
 
 extension Plan {
+    /// Repairs text that builds before 2026-12-15 accepted and saved, and that `PlanValidator` now rejects, so that such a plan
+    /// still opens instead of landing in recovery mode: a line or paragraph separator (U+2028, U+2029) becomes a line feed in a
+    /// note and a space in a name or label, and C1 control characters (U+0080–U+009F) are dropped. A name or label that would be
+    /// left blank becomes U+FFFD, so that it still validates. Applied to every decoded document (v1 documents are migrated
+    /// first); text typed into an editor is rejected with a message instead. TypeScript: `repairLegacyText` (ENGINE.md §9).
+    func repairingLegacyText() -> Plan {
+        func repair(_ text: String, note: Bool = false) -> String {
+            guard text.unicodeScalars.contains(where: { (0x80...0x9F).contains($0.value) || $0.value == 0x2028 || $0.value == 0x2029 }) else { return text }
+            var scalars = String.UnicodeScalarView()
+            for scalar in text.unicodeScalars {
+                switch scalar.value {
+                case 0x2028, 0x2029: scalars.append(note ? "\n" : " ")
+                case 0x80...0x9F: continue
+                default: scalars.append(scalar)
+                }
+            }
+            // As JavaScript `trim()`: it leaves C1 controls in place, so the old validator did not call such a name blank.
+            func blank(_ view: String.UnicodeScalarView) -> Bool { view.allSatisfy(PlanValidator.isJSWhitespace) }
+            return !note && blank(scalars) && !blank(text.unicodeScalars) ? "\u{FFFD}" : String(scalars)
+        }
+        var plan = self
+        plan.name = repair(plan.name)
+        for f in plan.foods.indices { plan.foods[f].name = repair(plan.foods[f].name); plan.foods[f].note = repair(plan.foods[f].note, note: true) }
+        for c in plan.cats.indices {
+            plan.cats[c].name = repair(plan.cats[c].name)
+            for m in plan.cats[c].meals.indices { plan.cats[c].meals[m].label = repair(plan.cats[c].meals[m].label) }
+        }
+        for a in plan.activities.indices { plan.activities[a].label = repair(plan.activities[a].label) }
+        return plan
+    }
     /// The plan with every birth, neutering and weigh-in date moved by `days`. TypeScript: `shiftPlanDates`.
     public func shiftingDates(by days: Int) -> Plan {
         func move(_ date: String) -> String { Dates.adding(days, to: date) ?? date } // a validated plan holds valid dates only

@@ -81,7 +81,42 @@ final class PlanFileStoreTests: XCTestCase {
             XCTAssertEqual((error as? PlanError)?.params, ["mib": Double((size - 1) / 1_048_576)])
         }
         XCTAssertNoThrow(try PlanFileStore.readPlan(at: plan, maximumBytes: size))
-        XCTAssertGreaterThan(PlanFileStore.maximumStoredBytes, PlanCodec.maximumImportBytes)
+    }
+    func testAStoredPlanAboveTheImportLimitStillOpens() throws {
+        // Swift's pretty-printed JSON is larger than the website's, so the app's own file may pass the 10 MiB import limit.
+        // Trailing white space makes a valid file of that size without a 50,000-entry plan.
+        var saved = try PlanCodec.sample(); saved.name = "Large"
+        var data = try PlanCodec.encode(saved)
+        data.append(Data(repeating: 0x20, count: PlanCodec.maximumImportBytes + 1_048_576 - data.count))
+        try data.write(to: plan)
+        XCTAssertThrowsError(try PlanFileStore.readPlan(at: plan), "as an import it is too large") { XCTAssertEqual(($0 as? PlanError)?.code, "tooLarge") }
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        XCTAssertFalse(store.recoveryMode); XCTAssertNil(store.storageIssue); XCTAssertEqual(store.plan.name, "Large")
+        // Above the stored limit even a valid file is not read, and a save does not overwrite it.
+        var huge = try PlanCodec.encode(saved)
+        huge.append(Data(repeating: 0x20, count: PlanFileStore.maximumStoredBytes + 1 - huge.count))
+        try huge.write(to: plan)
+        let refused = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        XCTAssertTrue(refused.recoveryMode)
+        var edited = refused.plan; edited.name = "Edited"; try refused.save(edited)
+        XCTAssertEqual(try Data(contentsOf: plan).count, PlanFileStore.maximumStoredBytes + 1, "the file that could not be read is left as it is")
+    }
+    func testAFailedCopyOfAnExternallyChangedFileWritesNothing() throws {
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        var first = store.plan; first.name = "First"; try store.save(first)
+        // Something else replaces plan.json (a second copy of the app, a restored backup) ...
+        var theirs = store.plan; theirs.name = "Theirs"
+        let theirBytes = try PlanCodec.encode(theirs)
+        try theirBytes.write(to: plan)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: plan.path)
+        // ... and the folder cannot take the safety copy (read-only: this test's own temporary folder).
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
+        var mine = store.plan; mine.name = "Mine"; try store.save(mine)
+        guard case .saveFailed = store.storageIssue else { return XCTFail("expected saveFailed, got \(String(describing: store.storageIssue))") }
+        XCTAssertEqual(try Data(contentsOf: plan), theirBytes, "the other writer's file must not be replaced without a copy")
+        XCTAssertEqual(store.plan.name, "Mine", "the edit stays in memory")
+        XCTAssertEqual(try files(), ["plan.json"])
     }
     func testReadPlanRoundsValuesToWhatTheFieldsAccept() throws {
         var saved = try PlanCodec.sample(); saved.cats[0].extraKcal = 12.3456; saved.cats[0].weightKg = 4.12345
@@ -232,10 +267,13 @@ final class PlanFileStoreTests: XCTestCase {
         XCTAssertEqual(try PlanFileStore.readPlan(at: plan).schemaVersion, 2)
     }
     func testBothBackupsOfOneReplaceSurvivePruning() throws {
-        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
-        for n in 0..<6 { var next = store.plan; next.name = "Plan \(n)"; try store.replace(next) }
-        // The saved file is old (restored from a backup), then a write fails: replace must keep both the file and the memory copy.
+        let first = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        for n in 0..<6 { var next = first.plan; next.name = "Plan \(n)"; try first.replace(next) }
+        // The saved file is old (restored from a backup while the app was closed), then a write fails: replace must keep both the
+        // file and the memory copy. The store is opened after the date change, so it knows that date and the save below fails in
+        // the write itself, not in the copy of an externally changed file.
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: plan.path)
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
         let saved = try Data(contentsOf: plan)
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: plan.path)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
@@ -243,6 +281,7 @@ final class PlanFileStoreTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plan.path)
         guard case .saveFailed = store.storageIssue else { return XCTFail("expected saveFailed") }
+        XCTAssertFalse(try files().contains { $0.hasSuffix("-external.json") }, "the failure must come from the write, not from an external-change copy")
         var other = edited; other.name = "Imported"; try store.replace(other)
         let backups = try files().filter { $0.hasPrefix("plan-backup-") }.map { try Data(contentsOf: directory.appendingPathComponent($0)) }
         XCTAssertTrue(backups.contains(saved), "the copy of the old file was pruned")

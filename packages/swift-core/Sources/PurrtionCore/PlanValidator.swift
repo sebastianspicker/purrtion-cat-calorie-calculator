@@ -15,7 +15,7 @@ public struct PlanError: LocalizedError, Equatable, Sendable {
 /// Validates plans with the same rules and bounds as the TypeScript `parsePlan` (ENGINE.md §1).
 public enum PlanValidator {
     /// The JS `String.prototype.trim()` set: WhiteSpace plus LineTerminator (not U+200B).
-    private static func isJSWhitespace(_ s: Unicode.Scalar) -> Bool {
+    static func isJSWhitespace(_ s: Unicode.Scalar) -> Bool {
         switch s.value {
         case 0x09...0x0D, 0x20, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: return true
         default: return false

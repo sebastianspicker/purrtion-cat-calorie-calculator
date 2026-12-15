@@ -342,6 +342,57 @@ final class EngineTests: XCTestCase {
         for (a, b) in losing { XCTAssertEqual(try run(maintain(a, b)).suggestion?.reason, .losing, "\(a) → \(b)") }
         XCTAssertEqual(try run(maintain(5, 5.09)).suggestion?.reason, .stable)
     }
+    func testAWeeklyRateExactlyAtALimitGivesTheSameResultAtEveryWeight() throws {
+        func run(_ c: Cat) throws -> (rate: Double?, stops: [ReferCode], suggestion: Suggestion?) {
+            let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+            let stops = try TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf))
+            return (s.ratePercentPerWeek, stops, try TrendAnalysis.trend(c, asOf: asOf, estimate: estimate(c, stops), series: s).suggestion)
+        }
+        func maintain(_ a: Double, _ b: Double) -> Cat { cat({ $0.weightKg = b; $0.weightLog = self.entries([(-14, a), (0, b)]) }) }
+        func loss(_ a: Double, _ b: Double) -> Cat {
+            cat({ $0.goal = .loss; $0.weightKg = b; $0.targetKcal = 200; $0.weightLog = self.entries([(-14, a), (0, b)]) }, { $0.bcs = 8 })
+        }
+        func gain(_ a: Double, _ b: Double) -> Cat {
+            cat({ $0.goal = .gain; $0.weightKg = b; $0.targetKcal = 230; $0.weightLog = self.entries([(-14, a), (0, b)]) }, { $0.bcs = 4 })
+        }
+        // Exactly -2 %/week (not "faster than 2 %"): 5.1 → 4.9 computes as -1.9999999999999927, 3.06 → 2.94 as -2.0000000000000018.
+        XCTAssertGreaterThan(try XCTUnwrap(run(maintain(5.1, 4.9)).rate), -2)
+        XCTAssertLessThan(try XCTUnwrap(run(maintain(3.06, 2.94)).rate), -2)
+        let twoPercent: [(Double, Double)] = [(5.1, 4.9), (3.06, 2.94), (4.08, 3.92), (6.12, 5.88), (1.02, 0.98)]
+        for (a, b) in twoPercent { XCTAssertEqual(try run(maintain(a, b)).stops, [], "\(a) → \(b) is no stop") }
+        XCTAssertEqual(try run(maintain(5.1, 4.89)).stops, [.rapidWeightChange], "just over 2 %/week stops")
+        // Weight-loss plan: exactly -3 %/week does not stop the plan; exactly -2 and exactly -0.5 are on track.
+        let threePercent: [(Double, Double)] = [(5.15, 4.85), (3.09, 2.91), (6.18, 5.82)]
+        for (a, b) in threePercent {
+            XCTAssertEqual(try run(loss(a, b)).stops, [], "\(a) → \(b)")
+            XCTAssertEqual(try run(loss(a, b)).suggestion?.reason, .lossTooFast, "\(a) → \(b)")
+        }
+        let onTrack: [(Double, Double)] = [(5.1, 4.9), (3.06, 2.94), (4.02, 3.98), (6.03, 5.97), (8.04, 7.96)]
+        for (a, b) in onTrack { XCTAssertEqual(try run(loss(a, b)).suggestion?.reason, .onTrack, "\(a) → \(b)") }
+        // Exactly -0.25 %/week over 28 days is "slow, recheck" at every weight, not yet a plateau.
+        func slow(_ a: Double, _ b: Double) -> Cat {
+            cat({ $0.goal = .loss; $0.weightKg = b; $0.targetKcal = 200; $0.weightLog = self.entries([(-28, a), (0, b)]) }, { $0.bcs = 8 })
+        }
+        let quarterPercent: [(Double, Double)] = [(4.02, 3.98), (6.03, 5.97), (2.01, 1.99), (5.025, 4.975)]
+        for (a, b) in quarterPercent { XCTAssertEqual(try run(slow(a, b)).suggestion?.reason, .slowRecheckTwoWeeks, "\(a) → \(b)") }
+        XCTAssertNotEqual(try run(slow(6.03, 5.98)).suggestion?.reason, .slowRecheckTwoWeeks, "slower than 0.25 %/week over three weeks or more is a plateau")
+        // Gain plan: exactly +1 %/week is on track at every weight; more is too fast.
+        let onePercent: [(Double, Double)] = [(3.96, 4.04), (4.95, 5.05), (2.97, 3.03)]
+        for (a, b) in onePercent { XCTAssertEqual(try run(gain(a, b)).suggestion?.reason, .onTrack, "\(a) → \(b)") }
+        XCTAssertEqual(try run(gain(3.96, 4.05)).suggestion?.reason, .gainTooFast)
+    }
+    func testAPregnantOrNursingCatIsNotStoppedForARapidWeightChange() throws {
+        func stops(_ c: Cat) throws -> [ReferCode] {
+            try TrendAnalysis.stops(c, series: TrendAnalysis.weightSeries(c, asOf: asOf), stage: Estimator.stageOf(c, asOf: asOf))
+        }
+        func queen(_ reproduction: Reproduction?) -> Cat {
+            cat({ $0.weightKg = 4.4; $0.weightLog = self.entries([(-28, 4), (0, 4.4)]) },
+                { $0.sex = .female; $0.neutered = .no; if let reproduction { $0.reproduction = reproduction } })
+        }
+        XCTAssertEqual(try stops(queen(nil)), [.rapidWeightChange], "the same gain without a pregnancy stops")
+        XCTAssertEqual(try stops(queen(Reproduction(status: .gestation, preBreedingWeightKg: 4))), [])
+        XCTAssertEqual(try stops(queen(Reproduction(status: .lactation, litterSize: 4, lactationWeek: 3))), [])
+    }
     func testFlatSeriesHasARateOfExactlyZero() throws {
         // The mean of 3.7, 3.7, 3.7 is 3.7000000000000006; a slope taken from that mean would be 7e-31, not 0.
         let weights: [Double] = [3.7, 4.1, 2.9, 3.3], spans: [[Int]] = [[-21, -11, 0], [-21, -14, 0], [-28, -14, -7, 0]]

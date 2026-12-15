@@ -254,10 +254,60 @@ final class ValidationTests: XCTestCase {
         rejects(["cats", 0, "name"], "Lu\nna", "newline in name")
         rejects(["cats", 0, "name"], "Lu\u{7F}na", "DEL in name")
         rejects(["cats", 0, "name"], "Lu\u{0}na", "NUL in name")
-        rejects(["cats", 0, "name"], "Lu\u{85}na", "NEL (a C1 control) in name")
-        rejects(["cats", 0, "name"], "Lu\u{9B}na", "CSI (a C1 control) in name")
-        rejects(["cats", 0, "name"], "Lu\u{2028}na", "line separator in name")
-        rejects(["foods", 0, "note"], "a\u{2029}b", "paragraph separator in note")
+        // The validator rejects C1 controls and the line and paragraph separators (an editor shows the message) ...
+        for (text, label) in [("Lu\u{85}na", "NEL (a C1 control)"), ("Lu\u{9B}na", "CSI (a C1 control)"), ("Lu\u{2028}na", "line separator")] {
+            var plan = try PlanCodec.sample(); plan.cats[0].name = text
+            XCTAssertThrowsError(try PlanValidator.validate(plan), label) { XCTAssertEqual(($0 as? PlanError)?.code, "characters", label) }
+        }
+        var note = try PlanCodec.sample(); note.foods[0].note = "a\u{2029}b"
+        XCTAssertThrowsError(try PlanValidator.validate(note), "paragraph separator in note")
+    }
+
+    /// Builds before 2026-12-15 accepted and saved C1 controls and U+2028/U+2029. Such a file must still open (repaired),
+    /// not land in recovery mode with the user's plan out of reach.
+    func testDecodingRepairsTextThatOlderBuildsSaved() throws {
+        var object = try JSONSerialization.jsonObject(with: PlanCodec.encode(PlanCodec.sample())) as! [String: Any]
+        object["name"] = "My\u{2028}cats\u{85}"
+        var foods = object["foods"] as! [[String: Any]]
+        foods[0]["name"] = "Dry\u{9B} food"; foods[0]["note"] = "Line one\u{2028}Line two\u{2029}three\u{85}"
+        object["foods"] = foods
+        var cats = object["cats"] as! [[String: Any]]
+        cats[0]["name"] = "Lu\u{2029}na"
+        cats[1]["name"] = "\u{85}" // not blank for the old validator: JavaScript's trim leaves C1 controls
+        var meals = cats[0]["meals"] as! [[String: Any]]
+        meals[0]["label"] = "A\u{2028}B"
+        cats[0]["meals"] = meals
+        object["cats"] = cats
+        var activities = object["activities"] as! [[String: Any]]
+        activities[0]["label"] = "Mor\u{80}ning"
+        object["activities"] = activities
+        let plan = try PlanCodec.decode(JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(plan.name, "My cats")
+        XCTAssertEqual(plan.foods[0].name, "Dry food")
+        XCTAssertEqual(plan.foods[0].note, "Line one\nLine two\nthree")
+        XCTAssertEqual(plan.cats[0].name, "Lu na")
+        XCTAssertEqual(plan.cats[0].meals[0].label, "A B")
+        XCTAssertEqual(plan.cats[1].name, "\u{FFFD}", "a name left blank by the repair still opens")
+        XCTAssertEqual(plan.activities[0].label, "Morning")
+        // A v1 document is migrated and then repaired.
+        let v1 = Data(#"""
+        {"schemaVersion":1,"name":"Old","foods":[{"id":"dry","name":"Dry","type":"dry","energyPerUnit":380,"energyUnit":"kcal/100g",
+        "energySource":"label","completeness":"complete","note":"one\u2028two\u0085"}],"cats":[{"id":"c","name":"Old\u2029cat","weightKg":4,"goal":"maintain",
+        "targetKcal":200,"targetSource":"owner","extraKcal":0,"dryFoodId":"dry","meals":[]}],"activities":[{"id":"a","label":"All","sharePercent":100}]}
+        """#.utf8)
+        let migrated = try PlanCodec.decode(v1)
+        XCTAssertEqual(migrated.foods[0].note, "one\ntwo"); XCTAssertEqual(migrated.cats[0].name, "Old cat")
+        // What was never accepted stays rejected: a bidirectional override is not repaired.
+        cats[0]["name"] = "Lu\u{202E}na"; object["cats"] = cats
+        XCTAssertThrowsError(try PlanCodec.decode(JSONSerialization.data(withJSONObject: object)))
+        // An untouched plan is returned as it is.
+        XCTAssertEqual(try PlanCodec.decode(PlanCodec.encode(PlanCodec.sample())), try PlanCodec.sample())
+    }
+
+    func testTabInLabelAndBidiInActivityLabelAreRejected() throws {
+        func rejects(_ path: [Any], _ value: String, _ label: String) {
+            XCTAssertThrowsError(try PlanCodec.decode(data(path, value)), label)
+        }
         rejects(["cats", 0, "meals", 0, "label"], "A\tB", "tab in label")
         rejects(["activities", 0, "label"], "A\u{202A}B", "bidi embedding in activity label")
         rejects(["foods", 0, "note"], "a\rb", "CR in note")

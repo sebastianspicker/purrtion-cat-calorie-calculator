@@ -230,6 +230,42 @@ test('trend: a change of exactly 2, 5 or 8 % counts at every weight, whatever th
     assert.equal(run(cat({ weightKg: b, weightLog: log(a, b) })).suggestion.reason, 'losing', `${a} → ${b}`);
   assert.equal(run(cat({ weightKg: 5.09, weightLog: log(5, 5.09) })).suggestion.reason, 'stable');
 });
+test('trend: a weekly rate exactly at a limit gives the same result at every weight', () => {
+  const log = (a, b) => [{ id: 'a', date: day(-14), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
+  const run = c => {
+    const series = weightSeries(c, asOf), stops = trendStops(c, series, stageOf(c, asOf));
+    return { rate: series.ratePercentPerWeek, stops, suggestion: trendFor(c, asOf, estimateEnergy(c, asOf, stops), series).suggestion };
+  };
+  // Exactly -2 %/week (not "faster than 2 %"): 5.1 → 4.9 computes as -1.9999999999999927, 3.06 → 2.94 as -2.0000000000000018.
+  assert.ok(run(cat({ weightKg: 4.9, weightLog: log(5.1, 4.9) })).rate > -2 && run(cat({ weightKg: 2.94, weightLog: log(3.06, 2.94) })).rate < -2);
+  for (const [a, b] of [[5.1, 4.9], [3.06, 2.94], [4.08, 3.92], [6.12, 5.88], [1.02, 0.98]])
+    assert.deepEqual(run(cat({ weightKg: b, weightLog: log(a, b) })).stops, [], `${a} → ${b} is no stop`);
+  assert.deepEqual(run(cat({ weightKg: 4.89, weightLog: log(5.1, 4.89) })).stops, ['rapid-weight-change'], 'just over 2 %/week stops');
+  // Weight-loss plan: exactly -3 %/week does not stop the plan, exactly -2 is on track, exactly -0.5 is on track.
+  const loss = (a, b) => run(cat({ goal: 'loss', weightKg: b, targetKcal: 200, weightLog: log(a, b) }, { bcs: 8 }));
+  for (const [a, b] of [[5.15, 4.85], [3.09, 2.91], [6.18, 5.82]]) {
+    assert.deepEqual(loss(a, b).stops, [], `${a} → ${b}`); assert.equal(loss(a, b).suggestion.reason, 'loss-too-fast', `${a} → ${b}`);
+  }
+  for (const [a, b] of [[5.1, 4.9], [3.06, 2.94]]) assert.equal(loss(a, b).suggestion.reason, 'on-track', `${a} → ${b}`);
+  for (const [a, b] of [[4.02, 3.98], [6.03, 5.97], [8.04, 7.96]]) assert.equal(loss(a, b).suggestion.reason, 'on-track', `${a} → ${b}`);
+  // Exactly -0.25 %/week over 28 days is "slow, recheck" at every weight, not yet a plateau.
+  const slow = (a, b) => run(cat({ goal: 'loss', weightKg: b, targetKcal: 200,
+    weightLog: [{ id: 'a', date: day(-28), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }] }, { bcs: 8 }));
+  for (const [a, b] of [[4.02, 3.98], [6.03, 5.97], [2.01, 1.99], [5.025, 4.975]]) assert.equal(slow(a, b).suggestion.reason, 'slow-recheck-2-weeks', `${a} → ${b}`);
+  assert.notEqual(slow(6.03, 5.98).suggestion.reason, 'slow-recheck-2-weeks', 'slower than 0.25 %/week over three weeks or more is a plateau');
+  // Gain plan: exactly +1 %/week is on track at every weight; more is too fast.
+  const gain = (a, b) => run(cat({ goal: 'gain', weightKg: b, targetKcal: 230, weightLog: log(a, b) }, { bcs: 4 }));
+  for (const [a, b] of [[3.96, 4.04], [4.95, 5.05], [2.97, 3.03]]) assert.equal(gain(a, b).suggestion.reason, 'on-track', `${a} → ${b}`);
+  assert.equal(gain(3.96, 4.05).suggestion.reason, 'gain-too-fast');
+});
+test('trend: a pregnant or nursing cat is not stopped for a rapid weight change', () => {
+  const weightLog = [{ id: 'a', date: day(-28), weightKg: 4, bcs: null }, { id: 'b', date: day(0), weightKg: 4.4, bcs: null }];
+  const stops = c => trendStops(c, weightSeries(c, asOf), stageOf(c, asOf));
+  const queen = reproduction => cat({ weightKg: 4.4, weightLog }, { sex: 'female', neutered: 'no', reproduction });
+  assert.deepEqual(stops(cat({ weightKg: 4.4, weightLog }, { sex: 'female', neutered: 'no' })), ['rapid-weight-change'], 'the same gain without a pregnancy stops');
+  assert.deepEqual(stops(queen({ status: 'gestation', litterSize: null, lactationWeek: null, preBreedingWeightKg: 4 })), []);
+  assert.deepEqual(stops(queen({ status: 'lactation', litterSize: 4, lactationWeek: 3, preBreedingWeightKg: null })), []);
+});
 test('trend: a flat series has a rate of exactly 0, so a cat that should gain is told it is not gaining', () => {
   // The mean of 3.7, 3.7, 3.7 is 3.7000000000000006; a slope taken from that mean would be 7e-31, not 0.
   for (const weightKg of [3.7, 4.1, 2.9, 3.3]) for (const days of [[-21, -11, 0], [-21, -14, 0], [-28, -14, -7, 0]]) {

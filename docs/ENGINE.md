@@ -98,7 +98,7 @@ Profile:
 
 **Ideal weight in the UI (D3).**
 - Entering a veterinary ideal weight writes `idealWeightKg` and `idealWeightSource = veterinarian`.
-- When the owner adopts ("Use estimate") a `weight-loss-aaha` estimate whose `idealWeight.source` is
+- When the owner adopts ("Use estimate", or the estimate as the starting target in the guided setup) a `weight-loss-aaha` estimate whose `idealWeight.source` is
   `bcs-estimate`, the UI writes `idealWeightKg = idealWeight.kg` and `idealWeightSource = estimate`
   in the same action as `targetKcal`. The ideal weight then stays fixed while the cat loses weight
   and its BCS falls, instead of being re-derived from each new BCS.
@@ -194,7 +194,8 @@ Status precedence: `refer` > `needs-input` > `reference-only` > `ok`. With `refe
    - `mcs`: age ≥ 12 completed years and MCS null.
    - `litter-size`, `lactation-week`: lactation without them.
 3. **Stage.**
-   - Reproduction `gestation` or `lactation` gives that stage.
+   - `endOfLife` gives `end-of-life` (and the stop of the same name, step 1).
+   - Otherwise reproduction `gestation` or `lactation` gives that stage.
    - Otherwise, with age known:
      - age in days < 56 is `neonate`;
      - $\text{ageMonths} < 12$ is `kitten`, even when the expected adult weight has been reached;
@@ -428,13 +429,16 @@ older than `nextWeighInDays`, `staleTrendDate` returns its date and both apps sh
 - Change $c_{28}$ (`change28dPercent`) needs at least 2 entries and a span ≥ 7 days:
   $$c_{28} = \frac{\text{latest} - \text{first in window}}{\text{first in window}} \times 100$$
 
-Limits on $c_{28}$ (the stops and the maintain rows below) are compared with a tolerance of
-$10^{-9}$ percentage points: weights of 6.0 and 5.7 kg differ by exactly 5 %, but the division
-gives 4.9999999999999964, and the same percentage must give the same result at every weight.
+Every limit on $c_{28}$ and on $r$ below (the stops and the suggestion rows) is compared with a
+tolerance of $10^{-9}$ percentage points: weights of 6.0 and 5.7 kg differ by exactly 5 %, but the
+division gives 4.9999999999999964, and a loss of exactly 2 %/week computes as −1.9999999999999927
+from 5.1 kg and as −2.0000000000000018 from 3.06 kg. The same percentage must give the same result
+at every weight. A value within the tolerance of a limit counts as equal to it: "$\ge$" and
+"$\le$" hold, "$<$" and "$>$" do not.
 In the sums for $r$ the weights are taken relative to the first entry in the window, so a flat
 series gives exactly $r = 0$; $\bar{y}$ in the factor $7/\bar{y}$ stays the mean weight of the
-window. The gain row "$r \le 0$" uses the same tolerance, because a series that rises and falls
-back to its start has a slope of 0 on paper and of about $10^{-15}$ in floating point.
+window. A series that rises and falls back to its start has a slope of 0 on paper and of about
+$10^{-15}$ in floating point; the tolerance makes the gain row "$r \le 0$" hold for it.
 
 **Trend stops** (feed into `estimate.reasons`). `rapid-weight-change` is not evaluated for the
 stages kitten, gestation and lactation (weight changes there by design). A missing $r$ or
@@ -547,8 +551,9 @@ Notes:
   - `trend.weighInOtherDays: 28` (was 30) and `trend.weighInGainDays: 14` (new), see §6 and SCIENCE.md D8.
   - `nutrition.growthMinProteinPer1000: 70` (was 75), `nutrition.reproductionMinProteinPer1000: 75`.
 - `shared/messages.json`: `{ "en": { code: text }, "de": { code: text } }` for every warning,
-  reason, missing-input, note, nutrition status and note, suggestion reason, ideal-weight source
-  and equation id.
+  reason, missing-input, note, nutrition warning and note, the two nutrition statuses the apps print
+  (`ok`, `incomplete-data`), suggestion reason, the stored ideal-weight estimate (`idealWeight.estimate`;
+  the other ideal-weight sources are worded by each app) and equation id.
 - `script/gen_shared.mjs` generates `packages/core/src/generated/model.ts`,
   `packages/core/src/generated/messages.ts`, `packages/swift-core/Sources/PurrtionCore/Generated/Model.swift`
   and `.../Generated/Messages.swift`. `--check` fails on drift and is part of `npm run check` and CI.
@@ -564,3 +569,11 @@ Notes:
 - Foods get `analysis` null and `lifeStageClaim` unknown.
 - Browser: read `purrtion.plan.v2`, falling back to `purrtion.plan.v1` (migrate, never delete the v1 key).
 - Mac: before the first v2 write over a v1 file, copy it to `plan-v1-backup.json`.
+
+**Text saved by older builds.** Until 2026-12-15 the validators accepted C1 control characters
+(U+0080–U+009F) and the line and paragraph separators (U+2028, U+2029) in names, labels and notes.
+They are rejected now (§1), so a plan read from storage or from a file is repaired before it is
+validated: a separator becomes a line feed in a note and a space in a name or label, a C1 control
+is dropped, and half a surrogate pair (web only; it cannot exist in a Swift string) becomes U+FFFD.
+Otherwise such a plan would open in recovery mode. Text typed into an editor is not repaired: the
+editor shows the validator's message. (`repairLegacyText`, `Plan.repairingLegacyText`.)

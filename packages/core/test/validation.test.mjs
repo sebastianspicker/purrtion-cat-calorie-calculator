@@ -142,6 +142,33 @@ test('v2 note: tab and line feed are allowed, other controls and bidi characters
     const q = clone(); q.foods[0].note = `a${ch}b`; assert.throws(() => parsePlan(q), /control or bidirectional/, ch.codePointAt(0).toString(16));
   }
 });
+test('a saved or imported plan with text that older builds accepted is repaired, not refused', () => {
+  const p = clone(); p.name = 'My\u2028cats\u0085'; p.cats[0].name = 'Lu\u2029na'; p.foods[0].name = 'Dry\u009B food';
+  p.foods[0].note = 'Line one\u2028Line two\u2029three\u0085'; p.activities[0].label = 'Mor\u0080ning\uD800';
+  assert.throws(() => parsePlan(p), /control or bidirectional/, 'the validator itself stays strict (editor input)');
+  const read = parsePlanJSON(JSON.stringify(p));
+  assert.deepEqual([read.name, read.cats[0].name, read.foods[0].name, read.foods[0].note, read.activities[0].label],
+    ['My cats', 'Lu na', 'Dry food', 'Line one\nLine two\nthree', 'Morning\uFFFD']);
+  assert.equal(parsePlanJSON(JSON.stringify({ ...clone(), name: 'Katzen \uD83D\uDE00' })).name, 'Katzen 😀', 'a complete pair is left alone');
+  // What was never accepted stays refused, and only names, labels and notes are repaired.
+  const bidi = clone(); bidi.cats[0].name = 'Lu\u202Ena'; assert.throws(() => parsePlanJSON(JSON.stringify(bidi)), /control or bidirectional/);
+  const id = clone(); id.cats[0].id = 'cat\u0085'; assert.throws(() => parsePlanJSON(JSON.stringify(id)), /cats\[0\]\.id/);
+  assert.deepEqual(parsePlanJSON(JSON.stringify(clone())), parsePlan(clone()), 'an ordinary plan is unchanged');
+  // A key named __proto__ in the file does not reach any prototype.
+  parsePlanJSON(JSON.stringify(clone()).replace('{', '{"__proto__":{"polluted":true},')); assert.equal({}.polluted, undefined);
+  // A name that older builds accepted and that the repair would leave blank still opens.
+  const blank = clone(); blank.cats[0].name = '\u0085'; blank.activities[0].label = '\u009F\u0080';
+  const opened = parsePlanJSON(JSON.stringify(blank));
+  assert.deepEqual([opened.cats[0].name, opened.activities[0].label], ['\uFFFD', '\uFFFD']);
+  // (A lone U+2028 was already blank for the old validator: `trim` removes it. It stays an error.)
+  const separator = clone(); separator.cats[0].name = '\u2028'; assert.throws(() => parsePlanJSON(JSON.stringify(separator)), /cats\[0\]\.name/);
+  const spaces = clone(); spaces.cats[0].name = '   '; assert.throws(() => parsePlanJSON(JSON.stringify(spaces)), /cats\[0\]\.name/, 'a blank name stays an error');
+  // Only the plan's text fields are walked: an unknown, deeply nested value is ignored as before, not followed.
+  const deep = JSON.stringify(clone()).replace('{', `{"extra":${'['.repeat(5000)}${']'.repeat(5000)},`);
+  assert.equal(parsePlanJSON(deep).name, clone().name);
+  // v1 documents are repaired too.
+  const old = structuredClone(v1); old.cats[0].name = 'Old\u2028cat'; assert.equal(parsePlanJSON(JSON.stringify(old)).cats[0].name, 'Old cat');
+});
 test('v2 rejects half of a surrogate pair, which cannot be written as UTF-8 (the Mac app could not read the export)', () => {
   for (const name of ['Lu\uD800na', 'Lu\uDC00na', '\uDE00\uD83D', 'Luna\uD83D']) {
     const p = clone(); p.cats[0].name = name; assert.throws(() => parsePlan(p), /control or bidirectional/, JSON.stringify(name));

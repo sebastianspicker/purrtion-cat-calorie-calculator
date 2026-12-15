@@ -24,7 +24,9 @@ function record(value: unknown, path: string): Record<string, unknown> {
 const FORBIDDEN_SINGLE_LINE = /[\u0000-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069]/;
 /** Multi-line text may additionally contain tab (U+0009) and line feed (U+000A). */
 const FORBIDDEN_MULTI_LINE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069]/;
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+/** In Unicode mode a surrogate range matches only half a pair; a complete pair is one character. (No lookbehind: Safari before 16.4
+ * cannot parse one, and the whole module would fail to load.) */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
 function text(value: unknown, path: string, max = 120, allowEmpty = false, multiline = false): string {
   if (typeof value !== 'string' || (!allowEmpty && !value.trim()) || value.length > max)
     throw new PlanError(path, `expected ${allowEmpty ? '0' : '1'}–${max} characters`, 'length', { min: allowEmpty ? 0 : 1, max });
@@ -271,11 +273,36 @@ export function planFileText(bytes: ArrayBuffer | Uint8Array): string {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
   catch { throw new PlanError('file', 'not UTF-8 text'); }
 }
+/**
+ * Repairs text that builds before 2026-12-15 accepted and saved, and that `text()` now rejects, so that such a plan still opens
+ * instead of landing in recovery mode: a line or paragraph separator (U+2028, U+2029) becomes a line feed in a note and a space in
+ * a name or label, C1 control characters (U+0080–U+009F) are dropped, and half a surrogate pair becomes U+FFFD. A name or label
+ * that would be left blank becomes U+FFFD, so that it still validates. Only the plan's own text fields are touched (the plan name,
+ * food names and notes, cat names, meal labels, activity labels), in v1 and v2 documents; nothing else in the file is walked.
+ * Only for a plan read from storage or a file; text typed into an editor is rejected with a message instead.
+ * Swift: `Plan.repairingLegacyText` (ENGINE.md §9).
+ */
+function repairLegacyText(value: unknown): unknown {
+  const isRecord = (item: unknown): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item);
+  const fix = (text: unknown, note = false): unknown => {
+    if (typeof text !== 'string') return text;
+    const repaired = text.replace(/[\u2028\u2029]/g, note ? '\n' : ' ').replace(/[\u0080-\u009F]/g, '').replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+    return !note && repaired !== text && !repaired.trim() && text.trim() ? '\uFFFD' : repaired;
+  };
+  const each = (list: unknown, repair: (item: Record<string, unknown>) => Record<string, unknown>): unknown =>
+    Array.isArray(list) ? list.map((item: unknown) => isRecord(item) ? repair(item) : item) : list;
+  if (!isRecord(value)) return value;
+  return { ...value, name: fix(value.name),
+    foods: each(value.foods, food => ({ ...food, name: fix(food.name), note: fix(food.note, true) })),
+    cats: each(value.cats, cat => ({ ...cat, name: fix(cat.name), meals: each(cat.meals, meal => ({ ...meal, label: fix(meal.label) })) })),
+    activities: each(value.activities, activity => ({ ...activity, label: fix(activity.label) })) };
+}
+/** A plan from saved or imported text. Unlike `parsePlan`, it first repairs text that older builds saved (`repairLegacyText`). */
 export function parsePlanJSON(json: string): Plan {
   if (new TextEncoder().encode(json).byteLength > MAX_IMPORT_BYTES) throw new PlanError('file', 'maximum size is 10 MiB');
   let value: unknown;
   try { value = JSON.parse(json); } catch { throw new PlanError('file', 'invalid JSON'); }
-  return parsePlan(value);
+  return parsePlan(repairLegacyText(value));
 }
 /**
  * A read plan with each value rounded (like `toFixed`) to what the editors accept: weights 3 decimals, kcal, grams and percentages 2,
