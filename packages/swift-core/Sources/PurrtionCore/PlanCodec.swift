@@ -38,6 +38,9 @@ public enum PlanCodec {
     }
     /// The example household exactly as shipped.
     public static func sample() throws -> Plan {
+        // The staged app keeps this bundle in Contents/Resources. `Bundle.module` alone would not find it there: SwiftPM's
+        // generated lookup tries the app's root folder and then the build folder of the Mac that built it, so the app would
+        // run on that Mac and crash on a tester's. Any further resource must be looked up the same way as here.
         #if os(macOS)
         let packagedURL = Bundle.main.resourceURL?.appendingPathComponent("Purrtion_PurrtionCore.bundle")
         let resourceBundle = packagedURL.flatMap { Bundle(url: $0) } ?? Bundle.module

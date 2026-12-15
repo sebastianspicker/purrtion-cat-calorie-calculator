@@ -16,6 +16,10 @@ final class UnsavedChanges {
         let editor = Editor(owner: owner, hasChanges: hasChanges, save: save)
         if let i = editors.firstIndex(where: { $0.owner == owner }) { editors[i] = editor } else { editors.append(editor) }
     }
+    /// For a sheet that only creates something (the Add cat wizard and Quick add): quitting or closing the window with answers
+    /// in it asks Save / Discard / Cancel. Nothing may be created behind the user's back, so Save refuses: the quit is cancelled
+    /// and the sheet stays open, where the user presses Create.
+    func registerCreationSheet(owner: String, hasChanges: Bool) { register(owner: owner, hasChanges: hasChanges) { false } }
     /// Called when an editor goes away; leaves the other editors' edits alone.
     func release(_ owner: String) { editors.removeAll { $0.owner == owner } }
     func discard() { for i in editors.indices { editors[i].hasChanges = false } }

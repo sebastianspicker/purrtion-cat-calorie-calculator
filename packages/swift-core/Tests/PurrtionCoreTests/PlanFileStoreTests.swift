@@ -75,7 +75,11 @@ final class PlanFileStoreTests: XCTestCase {
     func testTheAppsOwnFileMayBeLargerThanAnImport() throws {
         try PlanCodec.encode(PlanCodec.sample()).write(to: plan)
         let size = try Data(contentsOf: plan).count
-        XCTAssertThrowsError(try PlanFileStore.readPlan(at: plan, maximumBytes: size - 1))
+        XCTAssertThrowsError(try PlanFileStore.readPlan(at: plan, maximumBytes: size - 1)) { error in
+            // The apps translate this through its code; the English detail stays for callers that do not.
+            XCTAssertEqual((error as? PlanError)?.code, "tooLarge")
+            XCTAssertEqual((error as? PlanError)?.params, ["mib": Double((size - 1) / 1_048_576)])
+        }
         XCTAssertNoThrow(try PlanFileStore.readPlan(at: plan, maximumBytes: size))
         XCTAssertGreaterThan(PlanFileStore.maximumStoredBytes, PlanCodec.maximumImportBytes)
     }

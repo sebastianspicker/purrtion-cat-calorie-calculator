@@ -67,6 +67,22 @@ final class QuitPromptTests: XCTestCase {
     }
 
     @MainActor
+    func testACreationSheetWithAnswersAsksOnQuitAndNeverCreatesBehindTheUsersBack() {
+        let unsaved = UnsavedChanges()
+        unsaved.registerCreationSheet(owner: "sheet.wizard", hasChanges: false)
+        XCTAssertFalse(unsaved.hasChanges, "an untouched wizard quits at once")
+        unsaved.registerCreationSheet(owner: "sheet.wizard", hasChanges: true)
+        XCTAssertTrue(unsaved.hasChanges)
+        XCTAssertEqual(QuitPrompt(hasChanges: unsaved.hasChanges, storageIssue: nil, editedInRecovery: false, recoveryMode: false), .unsavedEdits(retryWrite: false))
+        XCTAssertFalse(unsaved.save(), "Save cancels the quit; the sheet stays open")
+        unsaved.discard() // Discard: the answers are given up and the app quits
+        XCTAssertFalse(unsaved.hasChanges)
+        unsaved.registerCreationSheet(owner: "sheet.wizard", hasChanges: true)
+        unsaved.release("sheet.wizard") // Create or Cancel: the sheet is gone
+        XCTAssertFalse(unsaved.hasChanges)
+    }
+
+    @MainActor
     func testAnEditorWithoutChangesDoesNotBlockSaving() {
         // An invalid field with no changes (its text never reached the draft) must not stop the retry of a failed write.
         let unsaved = UnsavedChanges()

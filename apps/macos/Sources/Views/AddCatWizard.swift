@@ -24,6 +24,8 @@ struct AddCatWizard: View {
     @State private var confirmCancel = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l
+    /// Quit and window close ask before the answers are lost (see `UnsavedChanges.registerCreationSheet`).
+    private static let owner = "sheet.wizard"
 
     /// Placeholder target for the preview only; the estimate does not depend on it.
     private static let placeholderTarget: Double = 200
@@ -96,19 +98,27 @@ struct AddCatWizard: View {
         return e.status == .ok && e.startKcal != nil
     }
     private var finalCat: Cat? {
-        if choice == .estimate, canUseEstimate, let start = estimateResult?.estimate.startKcal {
-            return cat(target: targetKcal(from: start), source: .provisional)
+        if choice == .estimate, canUseEstimate, let estimate = estimateResult?.estimate, let start = estimate.startKcal {
+            return cat(target: targetKcal(from: start, floor: estimate.floorKcal), source: .provisional)
         }
         guard let target = manualTarget, (EnergyModel.Limits.kcalMin...EnergyModel.Limits.kcalMax).contains(target) else { return nil }
         return cat(target: target, source: manualSource)
+    }
+    /// Whether the age step may be left: a picked birth date, an approximate age within the validator's 0...30 years, or "not sure".
+    nonisolated static func ageStepComplete(_ mode: AgeMode, birthDate: String?, approxAgeYears: Double?) -> Bool {
+        switch mode {
+        case .birthDate: birthDate != nil
+        case .approximate: approxAgeYears.map { (0...30).contains($0) } ?? false
+        case .unknown: true
+        }
     }
     private var canAdvance: Bool {
         guard invalidFields.isEmpty else { return false }
         switch step {
         case .name: return !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
         // Like the web wizard, a date of birth must be picked explicitly; nothing is pre-filled.
-        // As the web wizard, "approximate" needs an age (the summary names a value out of range).
-        case .age: return ageMode == .birthDate ? draft.profile.birthDate != nil : ageMode == .unknown || draft.profile.approxAgeYears != nil
+        // As the web wizard, "approximate" needs an age from 0 to 30 years.
+        case .age: return Self.ageStepComplete(ageMode, birthDate: draft.profile.birthDate, approxAgeYears: draft.profile.approxAgeYears)
         case .weight: return weightValid
         case .details: return detailsInRange
         case .foods: return store.plan.food(draft.balanceFoodId) != nil && draft.meals.allSatisfy { Self.gramsInRange($0.grams) }
@@ -135,6 +145,8 @@ struct AddCatWizard: View {
         .onChange(of: draft) { touched = true }
         .onChange(of: weight) { touched = true }
         .onChange(of: step) { touched = true }
+        .onChange(of: touched, initial: true) { _, changed in store.unsaved.registerCreationSheet(owner: Self.owner, hasChanges: changed) }
+        .onDisappear { store.unsaved.release(Self.owner) }
         .confirmationDialog(l.t("wizard.cancelConfirm"), isPresented: $confirmCancel, titleVisibility: .visible) {
             Button(l.t("wizard.stop"), role: .destructive) { dismiss() }
             Button(l.t("common.cancel"), role: .cancel) { }
@@ -220,7 +232,13 @@ struct AddCatWizard: View {
     }
 
     private var nameStep: some View {
-        Form { TextField(l.t("field.name"), text: $draft.name) }.formStyle(.grouped).scrollDisabled(true)
+        // As the website: sex is asked here, because the neutered step is skipped for a young kitten of unknown status.
+        Form {
+            TextField(l.t("field.name"), text: $draft.name)
+            Picker(l.t("field.sex"), selection: $draft.profile.sex) { ForEach(Sex.allCases, id: \.self) { Text(l.sex($0)).tag($0) } }
+                .pickerStyle(.radioGroup)
+        }
+        .formStyle(.grouped).scrollDisabled(true)
     }
 
     private var iconStep: some View {
@@ -251,6 +269,9 @@ struct AddCatWizard: View {
             } else if ageMode == .approximate {
                 OptionalNumberEntry(label: l.t("field.approxAge"), key: "approx-age", value: $draft.profile.approxAgeYears, invalidFields: $invalidFields)
                 if draft.profile.approxAgeYears == nil { Text(l.t("wizard.age.approxMissing")).font(.caption).foregroundStyle(Theme.muted) }
+                else if !Self.ageStepComplete(.approximate, birthDate: nil, approxAgeYears: draft.profile.approxAgeYears) {
+                    Text(l.t("wizard.age.approxRange")).font(.caption).foregroundStyle(Theme.alert)
+                }
             }
         }
         .formStyle(.grouped).scrollDisabled(true)
@@ -274,8 +295,6 @@ struct AddCatWizard: View {
 
     private var neuteredStep: some View {
         Form {
-            Picker(l.t("field.sex"), selection: $draft.profile.sex) { ForEach(Sex.allCases, id: \.self) { Text(l.sex($0)).tag($0) } }
-                .pickerStyle(.radioGroup)
             Picker(l.t("field.neutered"), selection: $draft.profile.neutered) {
                 ForEach(Neutered.allCases, id: \.self) { Text(l.neutered($0)).tag($0) }
             }
@@ -421,7 +440,7 @@ struct AddCatWizard: View {
                     Text(l.t("wizard.targetTitle")).roundedHeading(.headline)
                     Picker(l.t("wizard.targetTitle"), selection: $choice) {
                         if canUseEstimate, let start = e.startKcal {
-                            Text(l.t("wizard.useEstimate", ["kcal": l.int(targetKcal(from: start))])).tag(TargetChoice.estimate)
+                            Text(l.t("wizard.useEstimate", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))])).tag(TargetChoice.estimate)
                         }
                         Text(l.t("wizard.ownTarget")).tag(TargetChoice.manual)
                     }
@@ -467,6 +486,7 @@ struct AddCatWizard: View {
         guard let cat = finalCat else { return }
         do {
             try store.save(store.plan.with(cat))
+            store.unsaved.release(Self.owner) // the answers are in the plan now; the sheet's own disappearance may come after the sidebar's check
             onCreated(cat.id)
             dismiss()
         } catch { self.error = l.error(error) }
@@ -487,6 +507,9 @@ struct QuickAddCatView: View {
     @State private var error = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l
+    private static let owner = "sheet.quickAdd"
+    /// Anything typed (also text that is not a number yet); the food and source pickers alone do not count.
+    private var hasInput: Bool { !name.trimmed.isEmpty || weight != nil || target != nil || !invalidFields.isEmpty }
 
     init(store: PlanStore, onCreated: @escaping (String) -> Void) {
         self.store = store; self.onCreated = onCreated
@@ -525,13 +548,15 @@ struct QuickAddCatView: View {
         .onChange(of: target) { error = "" }
         .onChange(of: source) { error = "" }
         .onChange(of: balanceFoodId) { error = "" }
+        .onChange(of: hasInput, initial: true) { _, changed in store.unsaved.registerCreationSheet(owner: Self.owner, hasChanges: changed) }
+        .onDisappear { store.unsaved.release(Self.owner) }
     }
 
     private func create() {
         guard let weight, let target else { return }
         let cat = Cat(id: newId("cat"), name: name.trimmed, weightKg: weight, goal: .maintain, targetKcal: target, targetSource: source,
                       extraKcal: 0, balanceFoodId: balanceFoodId, meals: [])
-        do { try store.save(store.plan.with(cat)); onCreated(cat.id); dismiss() }
+        do { try store.save(store.plan.with(cat)); store.unsaved.release(Self.owner); onCreated(cat.id); dismiss() }
         catch { self.error = l.error(error) }
     }
 }

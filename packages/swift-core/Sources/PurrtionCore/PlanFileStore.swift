@@ -54,7 +54,10 @@ public final class PlanFileStore {
     /// Reads a plan file. `maximumBytes` is the import limit unless the caller reads the app's own file.
     public static func readPlan(at url: URL, maximumBytes: Int = PlanCodec.maximumImportBytes) throws -> Plan {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size <= maximumBytes else { throw PlanError("Maximum import size is \(maximumBytes / 1_048_576) MiB") }
+        guard size <= maximumBytes else {
+            let mib = maximumBytes / 1_048_576
+            throw PlanError(path: "file", detail: "Maximum import size is \(mib) MiB", code: "tooLarge", params: ["mib": Double(mib)])
+        }
         // Older or hand-edited files may hold more decimals than the fields accept; the result is validated again.
         let plan = try PlanCodec.decode(Data(contentsOf: url), maximumBytes: maximumBytes).roundedToEditorPrecision()
         try PlanValidator.validate(plan)

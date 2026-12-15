@@ -8,6 +8,9 @@ enum AgeMode: Hashable { case birthDate, approximate, unknown }
 @MainActor
 struct CatEditorView: View {
     enum Tab: Hashable { case plan, weights }
+    /// The profile form exists only on the Plan tab, and a number field forgets its error when it goes away: leaving the tab
+    /// with unparsed text would let Save store the last parsed value (a "3S" in a meal's grams as 3).
+    nonisolated static func tabIsLocked(_ tab: Tab, invalidFields: Set<String>) -> Bool { tab == .plan && !invalidFields.isEmpty }
     let store: PlanStore
     let onRemoved: () -> Void
     @State private var draft: Cat
@@ -72,6 +75,11 @@ struct CatEditorView: View {
                     Text(l.t("editor.tab.weights")).tag(Tab.weights)
                 }
                 .pickerStyle(.segmented).labelsHidden().padding([.horizontal, .top], 16).padding(.bottom, 4)
+                .disabled(Self.tabIsLocked(tab, invalidFields: invalidFields))
+                .help(Self.tabIsLocked(tab, invalidFields: invalidFields) ? l.t("entry.invalidNumber") : "")
+                if Self.tabIsLocked(tab, invalidFields: invalidFields) {
+                    Text(l.t("entry.invalidNumber")).font(.caption).foregroundStyle(Theme.alert).padding(.horizontal, 16)
+                }
                 if tab == .plan {
                     CatProfileForm(draft: $draft, ageMode: $ageMode, invalidFields: $invalidFields, plan: store.plan, asOf: asOf)
                         .id(formToken)
@@ -96,8 +104,8 @@ struct CatEditorView: View {
         .confirmationDialog(l.t("confirm.useEstimate.title"), isPresented: Binding(
             get: { pendingEstimate != nil }, set: { if !$0 { pendingEstimate = nil } }), titleVisibility: .visible) {
             if let e = pendingEstimate, let start = e.startKcal {
-                Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: start))])
-                       : l.t("confirm.useEstimate.button", ["kcal": l.int(targetKcal(from: start))])) { applyEstimate(e) }
+                Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))])
+                       : l.t("confirm.useEstimate.button", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))])) { applyEstimate(e) }
             }
             Button(l.t("common.cancel"), role: .cancel) { pendingEstimate = nil }
         } message: { Text(useEstimateMessage) }
@@ -105,8 +113,8 @@ struct CatEditorView: View {
             get: { pendingSuggestion != nil }, set: { if !$0 { pendingSuggestion = nil } }), titleVisibility: .visible) {
             if let s = pendingSuggestion {
                 if let kcal = s.suggestedKcal {
-                    Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: kcal))])
-                           : l.t("confirm.suggestion.button", ["kcal": l.int(targetKcal(from: kcal))])) { applySuggestion(s) }
+                    Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: kcal, floor: preview?.estimate.floorKcal))])
+                           : l.t("confirm.suggestion.button", ["kcal": l.int(targetKcal(from: kcal, floor: preview?.estimate.floorKcal))])) { applySuggestion(s) }
                 } else if s.action == .switchToMaintenance {
                     Button(l.t("trend.switchGoal")) { applySuggestion(s) }
                 }
@@ -155,7 +163,7 @@ struct CatEditorView: View {
     }
     private func applyEstimate(_ e: EnergyEstimate) {
         guard let start = e.startKcal else { return }
-        draft.targetKcal = targetKcal(from: start)
+        draft.targetKcal = targetKcal(from: start, floor: e.floorKcal)
         draft.targetSource = .provisional
         if storesEstimatedIdealWeight(e), let ibw = e.idealWeight {
             draft.profile.idealWeightKg = (ibw.kg * 100).rounded() / 100
@@ -165,7 +173,7 @@ struct CatEditorView: View {
     }
     private func applySuggestion(_ s: Suggestion) {
         if let kcal = s.suggestedKcal {
-            let newTarget = targetKcal(from: kcal)
+            let newTarget = targetKcal(from: kcal, floor: preview?.estimate.floorKcal)
             if newTarget != draft.targetKcal { draft.targetKcal = newTarget; draft.targetSource = .provisional }
         } else if s.action != .switchToMaintenance { return }
         if s.action == .switchToMaintenance { draft.goal = .maintain }
@@ -345,7 +353,7 @@ struct CatProfileForm: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(l.t("field.bcs"))
                 Picker(l.t("field.bcs"), selection: $draft.profile.bcs) {
-                    Text("?").tag(Int?.none)
+                    Text("?").accessibilityLabel(l.t("bcs.unknown")).tag(Int?.none)
                     ForEach(1...9, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
                 }
                 .pickerStyle(.segmented).labelsHidden()

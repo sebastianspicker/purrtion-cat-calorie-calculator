@@ -55,7 +55,10 @@ struct L10n: Sendable, Equatable {
     /// A validation error with the field label and a translated detail; any other error keeps its own description.
     func error(_ error: Error) -> String {
         guard let plan = error as? PlanError, let path = plan.path, let code = plan.code else { return error.localizedDescription }
-        return "\(fieldLabel(path)): " + t("plan.\(code)", plan.params.mapValues { num($0, digits: 4) })
+        let detail = t("plan.\(code)", plan.params.mapValues { num($0, digits: 4) })
+        // A whole-file error (the import size limit) has no field to name; its text is a full sentence.
+        if path == "file" { return detail }
+        return "\(fieldLabel(path)): " + detail
     }
 
     // MARK: Numbers

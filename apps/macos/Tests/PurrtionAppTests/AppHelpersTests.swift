@@ -18,11 +18,62 @@ final class AppHelpersTests: XCTestCase {
         XCTAssertNil(parseDecimal("1,200", maxDecimals: 2)); XCTAssertNil(parseDecimal("2,555", maxDecimals: 2))
         XCTAssertEqual(parseDecimal("1200,5", maxDecimals: 2), 1200.5)
     }
-    func testTargetKcalRoundsUpAndStaysInTheValidatorRange() {
-        XCTAssertEqual(targetKcal(from: 140.435), 141, "rounds up so the target is not below the floor")
-        XCTAssertEqual(targetKcal(from: 190), 190)
-        XCTAssertEqual(targetKcal(from: 1), EnergyModel.Limits.kcalMin)
-        XCTAssertEqual(targetKcal(from: 99_999), EnergyModel.Limits.kcalMax)
+    /// The cases of the website's `wholeKcal` test (apps/web/test/ui.test.mjs).
+    func testTargetKcalIsTheNearestWholeKcalRaisedOnlyToStayAtOrAboveTheFloor() {
+        XCTAssertEqual(targetKcal(from: 145.31, floor: 136.2), 145, "nearest, the figure printed next to it")
+        XCTAssertEqual(targetKcal(from: 136.2, floor: 136.2), 137, "nearest would fall below the floor")
+        XCTAssertEqual(targetKcal(from: 140.435, floor: 140.435), 141)
+        XCTAssertEqual(targetKcal(from: 189.5, floor: nil), 190)
+        XCTAssertEqual(targetKcal(from: 189.4, floor: nil), 189, "no floor: plain nearest")
+        XCTAssertEqual(targetKcal(from: 0.2, floor: nil), EnergyModel.Limits.kcalMin)
+        XCTAssertEqual(targetKcal(from: 1, floor: nil), EnergyModel.Limits.kcalMin)
+        XCTAssertEqual(targetKcal(from: 5000, floor: 100), EnergyModel.Limits.kcalMax, "clamped to the limits")
+    }
+    func testANewFoodStartsWithoutAnEnergyValueAndTheValidatorAsksForIt() throws {
+        var plan = try PlanCodec.sample()
+        var food = Food.blank(id: "food-new"); food.name = "Test"
+        XCTAssertNil(food.energyPerUnit)
+        XCTAssertEqual(food.energySource, .estimate)
+        plan.foods.append(food)
+        XCTAssertThrowsError(try PlanValidator.validate(plan)) { error in
+            XCTAssertEqual((error as? PlanError)?.code, "energyRequired")
+            XCTAssertTrue(L10n.resolve("de").error(error).contains("Energiewert"))
+        }
+        plan.foods[plan.foods.count - 1].energyPerUnit = 90
+        XCTAssertNoThrow(try PlanValidator.validate(plan))
+    }
+    func testTheTabPickerIsLockedOnThePlanTabWhileANumberFieldIsInvalid() {
+        XCTAssertTrue(CatEditorView.tabIsLocked(.plan, invalidFields: ["meal-1"]))
+        XCTAssertFalse(CatEditorView.tabIsLocked(.plan, invalidFields: []))
+        XCTAssertFalse(CatEditorView.tabIsLocked(.weights, invalidFields: []))
+    }
+    func testTheWizardsAgeStepNeedsAnApproximateAgeFromZeroToThirty() {
+        func complete(_ mode: AgeMode, birth: String? = nil, years: Double? = nil) -> Bool {
+            AddCatWizard.ageStepComplete(mode, birthDate: birth, approxAgeYears: years)
+        }
+        XCTAssertTrue(complete(.approximate, years: 0)); XCTAssertTrue(complete(.approximate, years: 30))
+        XCTAssertFalse(complete(.approximate, years: 31)); XCTAssertFalse(complete(.approximate, years: 100))
+        XCTAssertFalse(complete(.approximate)); XCTAssertFalse(complete(.birthDate))
+        XCTAssertTrue(complete(.birthDate, birth: "2020-01-01")); XCTAssertTrue(complete(.unknown))
+    }
+    func testNextWeighInMirrorsTheWebsite() {
+        let today = "2026-12-15"
+        func next(_ dates: [String], _ interval: Int = 14) -> NextWeighIn { NextWeighIn.of(entryDates: dates, intervalDays: interval, today: today) }
+        XCTAssertEqual(next([]), .startLog)
+        XCTAssertEqual(next(["2026-12-20"]), .startLog, "a weigh-in dated after today does not count")
+        XCTAssertEqual(next(["2026-12-15"]), .on("2026-12-29"))
+        XCTAssertEqual(next(["2026-12-02"]), .tomorrow)
+        XCTAssertEqual(next(["2026-12-01"]), .dueNow)
+        XCTAssertEqual(next(["2026-10-01", "2026-11-01"]), .dueNow, "the due date is past")
+    }
+    func testALitterOfOneHasASingularExplanation() throws {
+        let l = L10n.resolve("en")
+        var cat = try PlanCodec.sample().cats[0]
+        cat.profile.sex = .female; cat.profile.neutered = .no
+        cat.profile.reproduction = Reproduction(status: .lactation, litterSize: 1, lactationWeek: 3)
+        let e = try Estimator.estimate(cat, asOf: "2026-10-09")
+        let captions = Formulas.explain(cat, e, asOf: "2026-10-09", l: l).compactMap(\.caption)
+        XCTAssertTrue(captions.contains("Nursing energy for 1 kitten in week 3."), "\(captions)")
     }
     func testElementBindingIgnoresARemovedRow() {
         struct Row: Identifiable, Equatable, Sendable { let id: String; var value: Int }
@@ -79,6 +130,11 @@ final class AppHelpersTests: XCTestCase {
             XCTAssertTrue(de.contains("3.000") || de.contains("3000"), de)
             XCTAssertFalse(L10n.resolve("en").error(error).contains("cats["))
         }
+    }
+    func testAnImportThatIsTooLargeIsTranslated() {
+        let error = PlanError(path: "file", detail: "Maximum import size is 10 MiB", code: "tooLarge", params: ["mib": 10])
+        XCTAssertEqual(L10n.resolve("en").error(error), "The maximum import size is 10 MiB.")
+        XCTAssertEqual(L10n.resolve("de").error(error), "Eine Importdatei darf höchstens 10 MiB groß sein.")
     }
     func testEnglishAndGermanStringTablesHaveTheSameKeysAndPlaceholders() throws {
         XCTAssertEqual(Set(L10nStrings.de.keys).symmetricDifference(L10nStrings.en.keys), [])

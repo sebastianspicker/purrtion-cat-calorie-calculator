@@ -90,7 +90,7 @@ enum Formulas {
             let tier = L.litterMax.firstIndex { Double(litter) <= $0 } ?? L.litterC.count - 1
             let factor = week <= L.weekFactors.count ? L.weekFactors[week - 1] : L.lateWeekFactor
             lines.append(("\(start) = \(c(L.k)) × \(n(bw, 2))^\(c(x)) + \(c(L.litterC[tier])) × \(n(bw, 2)) × \(c(factor)) = \(n(startKcal))\(unit)",
-                          l.t("why.lactation", ["litter": String(litter), "week": String(week)])))
+                          l.t(litter == 1 ? "why.lactationOne" : "why.lactation", ["litter": String(litter), "week": String(week)])))
         }
         lines.append(("\(range) = \(n(low)) – \(n(high))\(unit)", nil))
         if let floorKcal = e.floorKcal, let ibw {

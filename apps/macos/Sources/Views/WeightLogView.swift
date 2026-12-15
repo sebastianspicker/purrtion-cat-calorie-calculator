@@ -154,10 +154,11 @@ struct WeightLogView: View {
                 Text(l.msg("action.\(s.action.rawValue)")).font(.headline).fontDesign(.rounded)
                 Text(l.msg("reason.\(s.reason.rawValue)")).font(.callout)
                 if let kcal = s.suggestedKcal {
-                    Text(l.t("trend.suggested", ["kcal": l.int(targetKcal(from: kcal))])).font(.callout).monospacedDigit()
+                    let suggestedKcal = targetKcal(from: kcal, floor: result?.estimate.floorKcal)
+                    Text(l.t("trend.suggested", ["kcal": l.int(suggestedKcal)])).font(.callout).monospacedDigit()
                     Button(l.t("trend.apply"), systemImage: "pawprint") { onApplySuggestion(s) }
                         .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
-                        .disabled(targetKcal(from: kcal) == cat.targetKcal && !(s.action == .switchToMaintenance && cat.goal != .maintain))
+                        .disabled(suggestedKcal == cat.targetKcal && !(s.action == .switchToMaintenance && cat.goal != .maintain))
                 } else if s.action == .switchToMaintenance, cat.goal != .maintain {
                     Button(l.t("trend.switchGoal"), systemImage: "pawprint") { onApplySuggestion(s) }
                         .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
@@ -166,15 +167,19 @@ struct WeightLogView: View {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.sky.opacity(0.15)))
         } else {
-            Text(l.t("trend.noSuggestion")).font(.callout).foregroundStyle(Theme.muted)
+            // As the website: only an adult or senior cat with an estimate lacks a suggestion for want of data; a kitten never gets one.
+            let adultWithEstimate = result?.estimate.status == .ok && (result?.estimate.stage == .adult || result?.estimate.stage == .senior)
+            Text(l.t(adultWithEstimate ? "trend.noSuggestionData" : "trend.noSuggestionStatus")).font(.callout).foregroundStyle(Theme.muted)
         }
     }
 
     private func nextWeighIn(_ trend: Trend) -> String {
-        let today = Dates.todayLocal()
-        let latest = cat.weightLog.map(\.date).filter { $0 <= today }.max() ?? today
-        let date = ISODate.adding(days: trend.nextWeighInDays, to: latest) ?? today
-        return l.date(date)
+        switch NextWeighIn.of(entryDates: cat.weightLog.map(\.date), intervalDays: trend.nextWeighInDays, today: Dates.todayLocal()) {
+        case .startLog: l.t("trend.nextNow")
+        case .dueNow: l.t("trend.due")
+        case .tomorrow: l.t("trend.inOneDay")
+        case .on(let date): l.date(date)
+        }
     }
 
     private var entriesCard: some View {
