@@ -161,15 +161,14 @@ The run did not test downloads or OS print dialogs.
 
 ## Not verified
 
-- Safari and Firefox on the current code. The smoke test last completed in WebKit and Firefox in
-  the CI run of 2026-10-18; no engine has completed it since 2026-11-02, see the 2026-12-15 section.
+- Firefox on the current code. The smoke test passed in Chromium and WebKit on 2026-12-15 (on a
+  Mac, see "Run by the owner" at the end); it last completed in Firefox in the CI run of 2026-10-18.
+  Safari itself (as opposed to Playwright's WebKit build) and Edge have never been tested.
 - A fully passing run of the CI workflow (`ci.yml`): every run on GitHub has failed in one job or
   the other, see the 2026-12-15 section. The Pages workflow has deployed (last on 2026-10-18).
 - The SwiftUI app's windows, menus and dialogs: no automated test drives them, and no dated,
   systematic check by hand is recorded here. No notarised, universal or Intel binary exists.
 - Opening the zipped app on a second Mac (the Gatekeeper steps in the README).
-- Staging the Mac app with the toolchain's default build system, which is what
-  `./script/build_and_run.sh` uses outside the sandbox (see the 2026-12-15 section).
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 
@@ -329,19 +328,28 @@ README, ALPHA.md and SCIENCE.md that did not match the engine.
 | `python3 -m py_compile tests/browser_smoke.py` | exit 0 |
 | `git diff --check` | exit 0 |
 
+### Run by the owner after the merge (2026-12-15, commit `34449bd`, macOS, outside the sandbox)
+
+| Command | Result |
+| --- | --- |
+| `CONFIGURATION=release ./script/build_and_run.sh --build-only` (the toolchain's default build system) | exit 0, "Built …/dist/Purrtion.app": the sample plan is in the bundle and `codesign --verify --deep --strict` passes with that bundle layout too. One compiler warning (a deprecated `String(cString:)`, removed since) |
+| `python tests/browser_smoke.py` (Playwright 1.65.3, Chrome for Testing 159) | PASS |
+| `python tests/browser_smoke.py --engine webkit` (WebKit 27.2) | PASS |
+| `python tests/browser_smoke.py --engine firefox` (Firefox 159.0) | not run: the browser exited at launch ("Could not find profile folder"), before the site was loaded |
+
+This is the first complete run of the smoke test since 2026-11-02 and the first one that reached
+its cross-tab step. The Firefox failure is in starting Playwright's Firefox build on this Mac,
+not in a step of the test.
+
 ### Not run
 
-- **`tests/browser_smoke.py`**, in any engine: no browser starts in the sandbox. The second trace
-  computed every asserted number with the built engine and found one step that must fail (fixed,
-  see above). Still not decidable by reading: whether WebKit on Linux supports
-  `input type="date"` (one assertion on `validity.rangeOverflow`), the horizontal-overflow checks at
-  390 px, the file chooser and the MathML rendering in WebKit and Firefox, and engine-specific
-  console errors.
+- **`tests/browser_smoke.py` in Firefox** (see above), and in WebKit on Linux, which is what the
+  Pages workflow uses: whether that build supports `input type="date"` (one assertion on
+  `validity.rangeOverflow`) is still open.
 - **The Mac app itself.** The changes to the close guard, the File menu under a sheet, the
   wizard and the button colour are covered by unit tests of their helper logic only.
 - **The workflows on GitHub**, and with them a build with the Swift 6.1 toolchain of the
   `macos-15` runner: everything here was compiled with Swift 6.4.
-- **The toolchain's default build system** for staging the Mac app, as before.
 
 ### Left open
 

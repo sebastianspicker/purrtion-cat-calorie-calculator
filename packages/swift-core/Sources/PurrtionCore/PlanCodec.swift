@@ -61,7 +61,8 @@ public enum PlanCodec {
     private static func cFormat(_ format: String, _ value: Double) -> String {
         var buffer = [CChar](repeating: 0, count: 512)
         _ = withVaList([value]) { vsnprintf(&buffer, buffer.count, format, $0) }
-        return String(cString: buffer).replacingOccurrences(of: ",", with: ".")
+        let text = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return text.replacingOccurrences(of: ",", with: ".")
     }
     /// JavaScript `toFixed`: rounds the exact binary value, and an exact half away from zero, where C rounds it to even
     /// (101.125 → "101.13", not "101.12"; 10.545, stored as 10.54499…, stays "10.54"). Matched toFixed on a 400,000-value grid.
