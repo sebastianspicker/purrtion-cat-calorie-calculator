@@ -31,7 +31,16 @@ def excluded(relative: Path) -> bool:
     return relative.name != ".env.example" and any(fnmatch(relative.name.casefold(), pattern) for pattern in EXCLUDE_NAMES)
 def tracked_files() -> set[str] | None:
     """The files git tracks, or None when this is not a checkout (an unpacked source archive): then every file is a candidate."""
-    if not (ROOT / ".git").exists(): return None
+    # Git is asked, not the folder: a work tree whose repository lies elsewhere (GIT_DIR) has no `.git` entry and is a checkout all the same.
+    try:
+        top = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"], capture_output=True, check=True).stdout
+        checkout = Path(os.fsdecode(top.rstrip(b"\r\n"))).resolve() == ROOT.resolve()
+    except (OSError, subprocess.CalledProcessError):
+        checkout = False
+    if not checkout:
+        # A folder with a `.git` entry that git cannot read is refused: packaging every file there is what this function prevents.
+        if (ROOT / ".git").exists(): raise SystemExit("Cannot ask git which files are tracked.")
+        return None
     try:
         listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:

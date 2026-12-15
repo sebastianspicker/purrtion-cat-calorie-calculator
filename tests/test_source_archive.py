@@ -1,4 +1,5 @@
 """Check the real source-export command against synthetic public/private files."""
+import os
 import pathlib
 import shutil
 import subprocess
@@ -65,6 +66,27 @@ class SourceArchiveTests(unittest.TestCase):
             output = pathlib.Path(directory) / "source.zip"
             subprocess.run([sys.executable, str(root / "script/package_source.py"), str(output)],
                            check=True, capture_output=True, text=True)
+            with zipfile.ZipFile(output) as archive:
+                names = set(archive.namelist())
+            self.assertEqual(names, {"purrtion/" + name for name in tracked})
+
+    def test_a_work_tree_whose_repository_lies_elsewhere_is_a_checkout_too(self):
+        # GIT_DIR and GIT_WORK_TREE: the work tree has no `.git` entry, and untracked files must stay out all the same.
+        repository = pathlib.Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "fixture"
+            (root / "script").mkdir(parents=True)
+            shutil.copyfile(repository / "script/package_source.py", root / "script/package_source.py")
+            tracked = ["README.md", "script/package_source.py"]
+            for name in ["Luna.json", "README.md"]:
+                (root / name).write_text("Synthetic source-export fixture\n")
+            env = {**os.environ, "GIT_DIR": str(pathlib.Path(directory) / "elsewhere.git"), "GIT_WORK_TREE": str(root)}
+            subprocess.run(["git", "init", "--quiet"], check=True, capture_output=True, text=True, env=env, cwd=root)
+            subprocess.run(["git", "add", "--", *tracked], check=True, capture_output=True, text=True, env=env, cwd=root)
+            self.assertFalse((root / ".git").exists())
+            output = pathlib.Path(directory) / "source.zip"
+            subprocess.run([sys.executable, str(root / "script/package_source.py"), str(output)],
+                           check=True, capture_output=True, text=True, env=env)
             with zipfile.ZipFile(output) as archive:
                 names = set(archive.namelist())
             self.assertEqual(names, {"purrtion/" + name for name in tracked})
