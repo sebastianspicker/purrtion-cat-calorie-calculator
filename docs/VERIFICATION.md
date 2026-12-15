@@ -161,11 +161,11 @@ The run did not test downloads or OS print dialogs.
 
 ## Not verified
 
-- Firefox on the current code. The smoke test passed in Chromium and WebKit on 2026-12-15 (on a
-  Mac, see "Run by the owner" at the end); it last completed in Firefox in the CI run of 2026-10-18.
-  Safari itself (as opposed to Playwright's WebKit build) and Edge have never been tested.
-- A fully passing run of the CI workflow (`ci.yml`): every run on GitHub has failed in one job or
-  the other, see the 2026-12-15 section. The Pages workflow has deployed (last on 2026-10-18).
+- Safari itself (as opposed to Playwright's WebKit build) and Edge have never been tested. The
+  smoke test passed in Chromium, WebKit and Firefox on 2026-12-15 (see "Run on GitHub" in the
+  round-4 section at the end).
+- The CI workflow (`ci.yml`) passed in every job for the first time on 2026-12-15; all earlier
+  runs failed in one job or the other. The Pages workflow last deployed on 2026-10-18.
 - The SwiftUI app's windows, menus and dialogs: no automated test drives them, and no dated,
   systematic check by hand is recorded here. No notarised, universal or Intel binary exists.
 - Opening the zipped app on a second Mac (the Gatekeeper steps in the README), and running it on
@@ -173,8 +173,6 @@ The run did not test downloads or OS print dialogs.
 - The website's file download (Export JSON, Export CSV, the two backup exports): the unit tests
   cover the exported text, and no automated test clicks the buttons. ALPHA.md names Export JSON
   as the way to back up a plan, so it is worth one check by hand before the first release.
-- The Python scripts on the workflows' Python 3.12 (they ran on 3.11, 3.13 and 3.15), and the
-  browser smoke test on any Python other than the owner's.
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 
@@ -630,13 +628,27 @@ translated message and then carried on from. The steps that touch other changed 
 field switched off while a food's source is the analysis, the weigh-in date that follows today
 until it is set) passed as well.
 
+### Run on GitHub (2026-12-15, workflow "Check scaffold", run 49638414288, commit `12ea14b`)
+
+Started by hand on the branch `audit/2026-12-15`, which held the state of local `main`. All five
+jobs passed. It is the first run of this workflow in which every job passed.
+
+| Job | Runner | Result |
+| --- | --- | --- |
+| `web` | Ubuntu, Node 22.23.5, Python 3.12 | `npm run check` and the source-archive tests pass |
+| `browser (chromium)` | Ubuntu | smoke test PASS |
+| `browser (webkit)` | Ubuntu | smoke test PASS |
+| `browser (firefox)` | Ubuntu | smoke test PASS |
+| `macos` | macOS 15, Swift 6.1.2 | shared files in step, `swift test` 149 tests with 0 failures, release build staged and verified |
+
+This is the first run of the current code in Firefox, in WebKit on Linux, on Python 3.12 and
+with the Swift 6.1 compiler.
+
 ### Not run
 
 - **The Mac app itself.** None of this round's Mac changes can be covered by a unit test except
   the meal numbering; the checklist in the handoff note lists what to look at.
-- **The workflows on GitHub**, a build with Swift 6.1, Firefox, and WebKit on Linux: as before.
-  One test line that Swift 6.1 might type-check slowly (an untyped list of tuples) is now
-  annotated; whether 6.1 accepts everything else is still only known for 6.4.
+- **The Pages workflow** on the new state (the "Check scaffold" workflow has run, see above).
 - **Print previews, a phone, dark mode on screen.** The changes to the printed plan, the dialog
   height on a phone and the icon picker in dark mode follow from reading the stylesheet.
 
