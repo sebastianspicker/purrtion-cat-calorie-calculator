@@ -173,8 +173,8 @@ The run did not test downloads or OS print dialogs.
 - The website's file download (Export JSON, Export CSV, the two backup exports): the unit tests
   cover the exported text, and no automated test clicks the buttons. ALPHA.md names Export JSON
   as the way to back up a plan, so it is worth one check by hand before the first release.
-- The test suites on the workflows' Node 22 and Python 3.12: every recorded local run used newer
-  versions (Node 26, Python 3.15).
+- The Python scripts on the workflows' Python 3.12 (they ran on 3.11, 3.13 and 3.15), and the
+  browser smoke test on any Python other than the owner's.
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 
@@ -609,6 +609,12 @@ The Node suite ran on Node 26 and the Python tests on Python 3.15, the versions 
 Mac; the workflows use Node 22 and Python 3.12. The code was searched for syntax newer than
 those and none was found, but the first workflow run will be the first run on them.
 
+**Added after the merge (commit `5b31918`):** `npm run check` was run again with Node 22.24.0
+on the PATH (the `node` package from the npm registry, installed into a temporary folder): exit
+0, 479 tests pass. `tests/test_source_archive.py` and the byte-compilation of the two Python
+scripts were run with Python 3.11.18 and 3.13.18: OK, 4 tests each. Python 3.12 itself is not
+installed here.
+
 ### Run by the owner after the merge (2026-12-15, commit `2a12585`, macOS, outside the sandbox)
 
 | Command | Result |
@@ -635,6 +641,10 @@ until it is set) passed as well.
   height on a phone and the icon picker in dark mode follow from reading the stylesheet.
 
 ### Left open
+
+Decided on 2026-12-15 where each of these goes (ROADMAP.md): the first to the veterinary review
+(item 6), the second to the first check of the running Mac app (item 1), and the rounding of the
+derived ideal weight to after the alpha (item 8).
 
 - **"Switch to maintenance" and the estimate after the switch use different weights.** When a
   cat on a weight-loss plan is at or below its ideal weight, the suggestion is computed at the
