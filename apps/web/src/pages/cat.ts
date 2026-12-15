@@ -3,8 +3,8 @@ import { calculatePlan, staleTrendDate, defaultProfile, reproductionRelevant, ca
   type CatIcon, type Sex, type Neutered, type Lifestyle, type MuscleCondition, type ReproductionStatus, type Stage, type IdealWeightSource } from '../../../../packages/core/src/index.js';
 import { h, removeButton, fill, button, field, selectField, radioGroup, checkbox, formNumber, optionalNumber, wholeKcal, formText, newId, markDirty, errorText,
   notice, chip, refill, table, setValue, decimal, inputNumber, type Child } from '../dom.js';
-import { t, msg, num, dateText, type UiKey } from '../i18n.js';
-import { createEstimateView } from '../estimate.js';
+import { t, msg, num, signed, dateText, type UiKey } from '../i18n.js';
+import { createEstimateView, idealWeightToStore } from '../estimate.js';
 import { weightChart } from '../chart.js';
 import { avatar } from '../mascot.js';
 import { catIconSvg } from '../cat-icons.js';
@@ -253,6 +253,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   // ---- Live panel ----
   const estimateView = createEstimateView();
   const useNote = h('p', { class: 'caption', 'aria-live': 'polite' });
+  /** The target the note below the button speaks of, while it is still the target in the form. */
+  let appliedTarget: number | null = null;
   const useButton = button(t('use.button'), () => useEstimate(), 'button primary');
   const nutritionBox = h('section', { class: 'panel-block nutrition' });
   const portionBox = h('section', { class: 'panel-block portions' });
@@ -270,14 +272,14 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const kcal = wholeKcal(e.startKcal, e.floorKcal);
     const vet = vetTarget();
     // With the weight-loss equation on a BCS-estimated ideal weight, that ideal weight is stored too (source: estimate).
-    const storeIbw = e.equation === 'weight-loss-aaha' && e.idealWeight?.source === 'bcs-estimate' ? Math.round(e.idealWeight.kg * 100) / 100 : null;
+    const storeIbw = idealWeightToStore(e);
     const text = (vet ? t('use.confirmVet', { kcal: num(kcal, 0) }) : t('use.confirm', { kcal: num(kcal, 0) }))
       + (storeIbw === null ? '' : `\n\n${t('use.confirmIbw', { kg: num(storeIbw, 2) })}`);
     if (!confirm(text)) return;
     setValue(form, 'cat-target', String(kcal)); setValue(form, 'cat-target-source', 'provisional');
     if (storeIbw !== null) { setValue(form, 'cat-ideal', inputNumber(storeIbw)); setValue(form, 'cat-ideal-source', 'estimate'); }
     dirty();
-    useNote.textContent = t('use.applied', { kcal: num(kcal, 0) }); update();
+    appliedTarget = kcal; useNote.textContent = t('use.applied', { kcal: num(kcal, 0) }); update();
   }
   function applySuggestion(): void {
     const s = current?.result.trend.suggestion; if (!s || !current) return;
@@ -289,7 +291,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     if (!confirm(`${what}\n\n${vet ? t('suggest.confirmVet') : t('suggest.confirm')}`)) return;
     if (s.action === 'switch-to-maintenance') setValue(form, 'cat-goal', 'maintain');
     if (kcal !== null) { setValue(form, 'cat-target', String(kcal)); setValue(form, 'cat-target-source', 'provisional'); }
-    dirty(); useNote.textContent = t('use.appliedSuggestion'); update();
+    dirty(); appliedTarget = kcal; useNote.textContent = t('use.appliedSuggestion'); update();
   }
 
   function renderTrend(result: CatResult): void {
@@ -300,8 +302,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const applicable = s !== null && ((s.action === 'increase' || s.action === 'decrease') && s.suggestedKcal !== null || s.action === 'switch-to-maintenance');
     refill(trendBox, h('h3', null, t('trend.title')),
       h('dl', { class: 'stat-list' },
-        h('dt', null, t('trend.rate')), h('dd', null, tr.ratePercentPerWeek === null ? t('trend.notEnough') : t('trend.ratePercent', { value: num(tr.ratePercentPerWeek, 2) })),
-        h('dt', null, t('trend.change')), h('dd', null, tr.change28dPercent === null ? t('trend.notEnough') : t('trend.percent', { value: num(tr.change28dPercent, 1) })),
+        h('dt', null, t('trend.rate')), h('dd', null, tr.ratePercentPerWeek === null ? t('trend.notEnough') : t('trend.ratePercent', { value: signed(tr.ratePercentPerWeek, 2) })),
+        h('dt', null, t('trend.change')), h('dd', null, tr.change28dPercent === null ? t('trend.notEnough') : t('trend.percent', { value: signed(tr.change28dPercent, 1) })),
         h('dt', null, t('trend.cadence')), h('dd', null, t('trend.every', { days: String(tr.nextWeighInDays) })),
         h('dt', null, t('trend.next')), h('dd', { 'data-testid': 'next-weigh-in' }, due === null ? t('trend.nextNow') : due <= 0 ? t('trend.due') : due === 1 ? t('trend.inOneDay') : t('trend.inDays', { days: String(due) }))),
       stale ? notice(t('trend.stale', { date: dateText(stale) }), 'warning') : null,
@@ -368,6 +370,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
       estimateView.update(c, result, asOf);
       // Only an ok estimate is offered as a target; reference-only figures stay with the veterinarian (parity with the Mac app).
       const e = result.estimate, usable = e.status === 'ok' && e.startKcal !== null;
+      // "Target set to N kcal/day" must not outlive what it describes: a referral shows no kcal, and a retyped target is another number.
+      if (!usable || (appliedTarget !== null && c.targetKcal !== appliedTarget)) { useNote.textContent = ''; appliedTarget = null; }
       useButton.disabled = !usable;
       useButton.textContent = usable ? t('use.buttonKcal', { kcal: num(wholeKcal(e.startKcal!, e.floorKcal), 0) }) : t('use.button');
       useButton.title = usable ? '' : t('use.disabled');

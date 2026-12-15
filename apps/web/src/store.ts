@@ -18,6 +18,8 @@ export class PlanStore {
   private damagedData: string | null = null;
   /** The stored text this tab last read or wrote. A different text at save time means another tab saved and this one missed the event. */
   private lastSeen: string | null = null;
+  /** A save was refused because another tab had saved (`save-conflict`): the change exists only in memory until it is saved or discarded. */
+  private refused = false;
   /** `today` gives today's date; the example household is then dated relative to it (see `sampleAsOf`). Without it the shipped dates stay. */
   constructor(sample: Plan, private readonly today?: () => string) {
     this.shippedSample = parsePlan(sample); this.plan = this.sample;
@@ -33,7 +35,7 @@ export class PlanStore {
     let saved: string | null;
     try { this.lastSeen = localStorage.getItem(KEY); saved = this.lastSeen ?? localStorage.getItem(LEGACY_KEY); }
     catch { this.notice = 'storage-unavailable'; return; }
-    this.plan = this.sample; this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false;
+    this.plan = this.sample; this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false; this.refused = false;
     if (saved === null) return;
     try { this.plan = roundToEditorPrecision(parsePlanJSON(saved)); } // older saves may hold more decimals than the fields accept
     catch { this.damagedData = saved; this.recoveryMode = true; this.notice = 'saved-unreadable'; }
@@ -52,7 +54,7 @@ export class PlanStore {
       // Its own notice, because `discardEdits` would throw the refused change (a new cat, a removal) away on the next navigation.
       if (!replaceDamaged && localStorage.getItem(KEY) !== this.lastSeen) {
         const result = this.external(KEY, localStorage.getItem(KEY), true);
-        if (result === 'conflict') this.notice = 'save-conflict';
+        if (result === 'conflict') { this.notice = 'save-conflict'; this.refused = true; }
         if (result !== 'ignored') return false;
       }
       const text = planToJSON(next);
@@ -64,13 +66,16 @@ export class PlanStore {
         if (old !== null && old !== text && !this.isSample(old)) localStorage.setItem(`${KEY}.${this.damagedData !== null ? 'recovery' : 'previous'}`, old);
       }
       localStorage.setItem(KEY, text); this.lastSeen = text;
-      this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false;
+      this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false; this.refused = false;
       return true;
     } catch { this.notice = 'save-failed'; return false; }
   }
   /**
    * Handles a `storage` event from another tab. With no unsaved form (`dirty` false) the plan is reloaded.
    * With unsaved edits the in-memory plan is kept and a conflict notice is raised: saving overwrites the other tab's change.
+   * A save this tab refused earlier (`refused`) counts as unsaved edits even though its form is no longer dirty: the refused
+   * change (a new cat, a removal) exists only in memory, and the notice promises that it is kept. That holds whatever notice
+   * is showing by now (unreadable data written elsewhere, or a failed write, may have replaced it).
    * Unreadable data written elsewhere enters recovery mode, so it is not overwritten silently either.
    */
   external(key: string | null, newValue: string | null, dirty: boolean): ExternalResult {
@@ -82,9 +87,10 @@ export class PlanStore {
     catch { this.damagedData = newValue; this.recoveryMode = true; this.notice = 'external-unreadable'; return 'unreadable'; }
     if (!this.recoveryMode && planToJSON(next) === planToJSON(this.plan)) return 'ignored'; // in recovery mode a readable save must still end it
     this.recoveryMode = false; this.damagedData = null; // storage holds a readable plan again; with a dirty form, Save may now overwrite it as the notice says
+    if (this.refused) { this.notice = 'save-conflict'; return 'conflict'; }
     if (dirty) { this.notice = 'external-conflict'; return 'conflict'; }
     this.plan = next; this.unsaved = false;
-    if (this.notice === 'external-conflict' || this.notice === 'save-conflict' || this.notice === 'external-unreadable' || this.notice === 'saved-unreadable' || this.notice === 'save-failed') this.notice = '';
+    if (this.notice === 'external-conflict' || this.notice === 'external-unreadable' || this.notice === 'saved-unreadable' || this.notice === 'save-failed') this.notice = '';
     return 'reloaded';
   }
   /** For a page restored from the back/forward cache, which gets no `storage` events: acts on what storage holds now if this tab has not seen it. */
@@ -98,7 +104,7 @@ export class PlanStore {
    * A refused save (`save-conflict`) is dropped only by an explicit Discard, not by leaving the page.
    */
   discardEdits(explicit = false): boolean {
-    if (this.notice !== 'external-conflict' && !(explicit && this.notice === 'save-conflict')) return false;
+    if (this.notice !== 'external-conflict' && !(explicit && this.refused)) return false;
     this.reload(); return true;
   }
   damagedJSON(): string | null { return this.damagedData; }

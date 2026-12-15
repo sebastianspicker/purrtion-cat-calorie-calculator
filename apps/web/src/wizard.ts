@@ -3,7 +3,7 @@ import { calculatePlan, defaultProfile, todayLocalISO, daysBetween, birthDateFro
 import { h, fill, refill, button, field, selectField, radioGroup, checkbox, decimal, wholeKcal, errorText, newId, notice, formText } from './dom.js';
 import { t, num, type UiKey } from './i18n.js';
 import { avatar, catFace, type Expression } from './mascot.js';
-import { createEstimateView } from './estimate.js';
+import { createEstimateView, idealWeightToStore } from './estimate.js';
 import { bcsPicker, iconPicker, lifestyleChoices, mcsChoices, medicalChecklist, readMedical, defaultBalanceFood, reproductionRelevant } from './pages/cat.js';
 import type { AppContext } from './context.js';
 const limits = energyModel.limits;
@@ -46,6 +46,16 @@ export function allowedGoals(a: Answers, asOf: string): Goal[] {
   const bcs = Number(a.bcs);
   return bcs >= energyModel.bcs.overweightMin ? ['loss', 'maintain'] : bcs === energyModel.bcs.gainOnly ? ['gain', 'maintain'] : ['maintain'];
 }
+/** Why the goal step offers what it offers. A score of 1 to 3 also leaves only "maintain", but it is not "ideal":
+ * the summary refers that cat to a veterinarian. Swift: `AddCatWizard.goalReasonKey`. */
+export function goalReasonKey(a: Answers, asOf: string): UiKey {
+  if (isKitten(a, asOf)) return 'wizard.goal.kitten';
+  if (reproStatus(a) !== 'none') return 'wizard.goal.repro';
+  if (!a.bcs) return 'wizard.goal.noBcs';
+  const bcs = Number(a.bcs);
+  return bcs <= energyModel.bcs.referMax ? 'wizard.goal.low' : bcs >= energyModel.bcs.overweightMin ? 'wizard.goal.over'
+    : bcs === energyModel.bcs.gainOnly ? 'wizard.goal.under' : 'wizard.goal.ideal';
+}
 function wholeNumber(text: string, label: string, min: number, max: number): number {
   const value = decimal(text, label, 3);
   if (!Number.isInteger(value) || value < min || value > max) throw new Error(t('wizard.range', { label, min: String(min), max: String(max) }));
@@ -59,6 +69,8 @@ export function openWizard(ctx: AppContext): void {
     lifestyle: '', bcs: '', mcs: '', expectedAdult: '', repro: 'none', litter: '', week: '', medical: [], endOfLife: false, goal: 'maintain',
     balanceFoodId: defaultBalanceFood(ctx) ?? '', mealFoodId: '', mealGrams: '', outcome: 'estimate', ownKcal: '', ownSource: 'owner' };
   let touched = false;
+  /** The summary chose "own target" because no estimate could be offered; not the user's choice, so it is undone when one can. */
+  let ownWasForced = false;
   const foodChoices = plan.foods.map(f => [f.id, f.name] as const);
 
   const steps: Step[] = [
@@ -149,8 +161,7 @@ export function openWizard(ctx: AppContext): void {
       render: () => {
         const goals = allowedGoals(a, asOf);
         if (!goals.includes(a.goal)) a.goal = 'maintain';
-        const why = isKitten(a, asOf) ? t('wizard.goal.kitten') : reproStatus(a) !== 'none' ? t('wizard.goal.repro') : !a.bcs ? t('wizard.goal.noBcs')
-          : goals.length === 1 ? t('wizard.goal.ideal') : goals.includes('loss') ? t('wizard.goal.over') : t('wizard.goal.under');
+        const why = t(goalReasonKey(a, asOf));
         return h('div', null, radioGroup(t('profile.goal'), 'wiz-goal', a.goal, goals.map(g => [g, t(`goal.${g}`), t(`wizard.goal.${g}.help`)] as [string, string, string])),
           h('p', { class: 'caption' }, why));
       },
@@ -207,7 +218,9 @@ export function openWizard(ctx: AppContext): void {
   function summary(): HTMLElement {
     const { cat, result } = probe();
     const start = usableStart(result);
-    if (start === null) a.outcome = 'own';
+    if (start === null) { if (a.outcome !== 'own') ownWasForced = true; a.outcome = 'own'; }
+    else if (ownWasForced && !a.ownKcal) { a.outcome = 'estimate'; ownWasForced = false; }
+    const storedIdeal = idealWeightToStore(result.estimate);
     const view = createEstimateView({ why: false, comparison: false }); view.update(cat, result, asOf);
     const portions = h('div', { class: 'wizard-portions', 'aria-live': 'polite' });
     const own = h('div', { class: 'fields-grid' }, field(t('target.kcal'), 'wiz-own-kcal', a.ownKcal, { numeric: true, maxDecimals: 2, required: false, unit: t('unit.kcalPerDay') }),
@@ -217,11 +230,14 @@ export function openWizard(ctx: AppContext): void {
     if (start !== null) choices.push(['estimate', t('wizard.outcome.use', { kcal: num(start, 0) }), t('wizard.outcome.useHelp')]);
     choices.push(start === null ? ['own', t('wizard.outcome.own'), t('wizard.outcome.ownOnly')] : ['own', t('wizard.outcome.own')]);
     const group = radioGroup(t('wizard.outcome.legend'), 'wiz-outcome', a.outcome, choices);
-    const box = h('div', { class: 'wizard-summary' }, h('div', { class: 'summary-cat' }, avatar(catId, 48, a.icon), h('strong', null, a.name)), view.element, group, own, portions);
+    const ideal = h('p', { class: 'caption' }, storedIdeal === null ? '' : t('use.confirmIbw', { kg: num(storedIdeal, 2) }));
+    const box = h('div', { class: 'wizard-summary' }, h('div', { class: 'summary-cat' }, avatar(catId, 48, a.icon), h('strong', null, a.name)), view.element, group, ideal, own, portions);
     const refresh = () => {
-      a.outcome = (formText(box, 'wiz-outcome') || 'own') as Answers['outcome'];
+      const picked = (formText(box, 'wiz-outcome') || 'own') as Answers['outcome'];
+      if (picked !== a.outcome) ownWasForced = false; // the user chose
+      a.outcome = picked;
       a.ownKcal = formText(box, 'wiz-own-kcal'); a.ownSource = formText(box, 'wiz-own-source') as TargetSource;
-      own.hidden = a.outcome !== 'own';
+      own.hidden = a.outcome !== 'own'; ideal.hidden = storedIdeal === null || start === null || a.outcome !== 'estimate';
       let target: ReturnType<typeof chosenTarget> = null;
       try { target = chosenTarget(start); } catch { target = null; }
       if (!target) { refill(portions, h('p', { class: 'caption' }, t('wizard.outcome.needTarget'))); return; }
@@ -298,9 +314,11 @@ export function openWizard(ctx: AppContext): void {
   }
   function create(): void {
     try {
-      const start = usableStart(probe().result);
+      const estimate = probe().result.estimate, start = usableStart(probe().result);
       const target = chosenTarget(start); if (!target) throw new Error(t('wizard.outcome.needTarget'));
       const cat = buildCat(target.kcal, target.source);
+      const storedIdeal = a.outcome === 'estimate' && start !== null ? idealWeightToStore(estimate) : null;
+      if (storedIdeal !== null) cat.profile = { ...cat.profile, idealWeightKg: storedIdeal, idealWeightSource: 'estimate' };
       // Another tab may have saved while the dialog was open: pick that plan up instead of overwriting it.
       if (ctx.store.discardEdits()) ctx.render();
       const persisted = ctx.store.commit({ ...ctx.store.plan, cats: [...ctx.store.plan.cats, cat] });
@@ -310,7 +328,11 @@ export function openWizard(ctx: AppContext): void {
   }
   function close(): void { dialog.close(); dialog.remove(); }
   function tryClose(): void { if (!touched || confirm(t('wizard.cancelConfirm'))) { close(); if (ctx.store.discardEdits()) ctx.render(); } }
-  dialog.addEventListener('cancel', event => { event.preventDefault(); tryClose(); });
+  dialog.addEventListener('cancel', event => {
+    // A second Esc without a click in between cannot be cancelled in Chromium: the dialog closes whatever is answered, so do not ask.
+    if (!event.cancelable) { close(); if (ctx.store.discardEdits()) ctx.render(); return; }
+    event.preventDefault(); tryClose();
+  });
   // If the browser closes the dialog despite the cancelled event, it must not stay in the document (remove() twice is harmless).
   dialog.addEventListener('close', () => dialog.remove());
   dialog.append(h('header', { class: 'wizard-head' }, progress, title), guide, content);

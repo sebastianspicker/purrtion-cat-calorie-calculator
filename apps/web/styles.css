@@ -25,6 +25,7 @@
   --panel:#FFFFFF;
   --panel-soft:#FBFAFE;
   --line:#D9D3EA;
+  --field-line:#8A83A8;
   --sakura:#E8779E;
   --sakura-soft:#FBE3EC;
   --sakura-ink:#B3365F;
@@ -56,6 +57,7 @@
     --panel:#272140;
     --panel-soft:#2D2749;
     --line:#443C66;
+    --field-line:#8880AE;
     --sakura-soft:#43284A;
     --sakura-ink:#F7A3C0;
     --matcha-soft:#21402F;
@@ -82,6 +84,7 @@
   --panel:#272140;
   --panel-soft:#2D2749;
   --line:#443C66;
+  --field-line:#8880AE;
   --sakura-soft:#43284A;
   --sakura-ink:#F7A3C0;
   --matcha-soft:#21402F;
@@ -170,7 +173,7 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
 .switch + .switch { border-left:2px solid var(--outline); }
 .switch.active { background:var(--sky-soft); font-weight:700; }
 .theme-select { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
-.theme-select select { padding:6px 10px; border-radius:12px; border:1.5px solid var(--line); background:var(--panel); }
+.theme-select select { padding:6px 10px; border-radius:12px; border:1.5px solid var(--field-line); background:var(--panel); }
 .sidebar-footer { margin-top:auto; padding:0 6px; font-size:12px; color:var(--muted); }
 .sidebar-footer p { margin:0 0 4px; color:var(--ink); }
 .local-dot { display:inline-block; width:8px; height:8px; background:var(--matcha); border-radius:50%; margin-right:7px; }
@@ -256,7 +259,7 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
 .field small { color:var(--muted); font-size:12.5px; }
 input[type=text],input[type=date],select,textarea {
   width:100%; min-height:40px; padding:8px 12px;
-  border:1.5px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink);
+  border:1.5px solid var(--field-line); border-radius:12px; background:var(--panel); color:var(--ink);
 }
 input:hover,select:hover,textarea:hover { border-color:var(--muted); }
 input:focus-visible,select:focus-visible,textarea:focus-visible { border-color:var(--focus); }
@@ -283,7 +286,7 @@ legend { font-weight:650; font-size:13.5px; padding:0; margin-bottom:6px; }
 .check { display:flex; gap:10px; align-items:flex-start; padding:6px 0; font-size:14px; }
 .check input { margin-top:4px; width:16px; height:16px; accent-color:var(--sakura-ink); flex:none; }
 .check small { display:block; color:var(--muted); font-size:12.5px; }
-.health-lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:4px 22px; }
+.health-lists { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:4px 22px; }
 .checklist.acute legend { color:var(--alert); }
 .form-error { color:var(--alert); font-weight:600; min-height:0; margin:6px 0; }
 .form-error:empty { display:none; }
@@ -518,7 +521,7 @@ tbody th { font-weight:600; }
 /* ---------- Print: the household plan in black and white ---------- */
 @media print {
   body { background:#fff; color:#000; font-size:11pt; }
-  :root, :root:not([data-theme=light]), :root[data-theme=dark] { --ink:#000; --muted:#333; --panel:#fff; --panel-soft:#fff; --line:#999; --outline:#000; --sakura-ink:#000; --sky-ink:#000; --matcha-ink:#000; --yolk-ink:#000; --alert:#000; --on-accent:#fff; --sakura-soft:#fff; --sky-soft:#fff; --matcha-soft:#fff; --yolk-soft:#fff; --alert-soft:#fff; color-scheme:light; }
+  :root, :root:not([data-theme=light]), :root[data-theme=dark] { --ink:#000; --muted:#333; --panel:#fff; --panel-soft:#fff; --line:#999; --field-line:#666; --outline:#000; --sakura-ink:#000; --sky-ink:#000; --matcha-ink:#000; --yolk-ink:#000; --alert:#000; --on-accent:#fff; --sakura-soft:#fff; --sky-soft:#fff; --matcha-soft:#fff; --yolk-soft:#fff; --alert-soft:#fff; color-scheme:light; }
   .no-print, button, .toolbar, .sidebar, .page-footer, .activity-editor, .skip-link, #app-notices { display:none !important; }
   .app-shell { display:block; }
   .main-content { padding:0; max-width:none; }

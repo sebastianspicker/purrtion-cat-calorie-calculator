@@ -253,6 +253,43 @@ test('browser store: a save after a missed storage event raises the conflict fir
   assert.equal(store.commit(mine), true);
   assert.equal(JSON.parse(map.get(KEY)).cats[0].name, 'Mine'); assert.equal(store.notice, '');
 });
+test('browser store: a refused save survives further saves in the other tab until it is saved or discarded', () => {
+  const map = storage({[KEY]: JSON.stringify(sample)}); const store = new PlanStore(sample);
+  const other = structuredClone(sample); other.cats[0].name = 'B1'; map.set(KEY, JSON.stringify(other)); // missed event
+  const mine = structuredClone(sample); mine.cats.push({ ...structuredClone(sample.cats[0]), id: 'new-cat', name: 'New cat' });
+  assert.equal(store.commit(mine), false); assert.equal(store.notice, 'save-conflict');
+  // The form that held the change is clean again (dirty false). The other tab saves once more, and this page comes back from the cache.
+  other.cats[0].name = 'B2'; map.set(KEY, JSON.stringify(other));
+  assert.equal(store.external(KEY, JSON.stringify(other), false), 'conflict');
+  other.cats[0].name = 'B3'; map.set(KEY, JSON.stringify(other));
+  assert.equal(store.checkMissed(false), 'conflict');
+  assert.equal(store.notice, 'save-conflict'); assert.equal(store.unsaved, true);
+  assert.equal(store.plan.cats.length, sample.cats.length + 1, 'the refused change is still in memory');
+  // Unreadable data written elsewhere, then a readable plan again: the notice changes in between, the refused change stays.
+  map.set(KEY, '{broken'); assert.equal(store.external(KEY, '{broken', false), 'unreadable'); assert.equal(store.notice, 'external-unreadable');
+  other.cats[0].name = 'B4'; map.set(KEY, JSON.stringify(other));
+  assert.equal(store.external(KEY, JSON.stringify(other), false), 'conflict'); assert.equal(store.notice, 'save-conflict');
+  assert.equal(store.plan.cats.length, sample.cats.length + 1);
+  // A write that fails here does not release it either.
+  const setItem = localStorage.setItem; localStorage.setItem = () => { throw new Error('Quota exceeded'); };
+  assert.equal(store.commit(store.plan), false); assert.equal(store.notice, 'save-failed'); localStorage.setItem = setItem;
+  other.cats[0].name = 'B5'; map.set(KEY, JSON.stringify(other));
+  assert.equal(store.external(KEY, JSON.stringify(other), false), 'conflict');
+  assert.equal(store.plan.cats.length, sample.cats.length + 1);
+  // The next save overwrites knowingly, as the notice says; after it, other tabs' saves are picked up again.
+  assert.equal(store.commit(store.plan), true);
+  assert.equal(JSON.parse(map.get(KEY)).cats.at(-1).name, 'New cat'); assert.equal(store.notice, '');
+  other.cats[0].name = 'B6'; assert.equal(store.external(KEY, JSON.stringify(other), false), 'reloaded');
+  assert.equal(store.plan.cats.length, sample.cats.length);
+});
+test('browser store: a plan saved by an older build with characters that are no longer accepted still opens', () => {
+  // Until 2026-12-15 the validator let U+2028, U+2029 and C1 controls through; a pasted note could hold one.
+  const old = structuredClone(sample); old.cats[0].name = 'My cat'; old.foods[0].note = 'Line one\u2028Line two\u0085';
+  const map = storage({[KEY]: JSON.stringify(old)}); const store = new PlanStore(sample);
+  assert.equal(store.recoveryMode, false); assert.equal(store.notice, '');
+  assert.equal(store.plan.cats[0].name, 'My cat'); assert.equal(store.plan.foods[0].note, 'Line one\nLine two');
+  assert.equal(store.commit(store.plan), true); assert.equal(JSON.parse(map.get(KEY)).foods[0].note, 'Line one\nLine two');
+});
 test('browser store: a failed write is not mistaken for another tab\'s save on the next commit', () => {
   const map = storage({[KEY]: JSON.stringify(sample)}); const store = new PlanStore(sample);
   const set = localStorage.setItem; localStorage.setItem = () => { throw new Error('quota'); };
