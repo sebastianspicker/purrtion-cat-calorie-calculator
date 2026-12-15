@@ -450,13 +450,24 @@ into the sandbox's temporary folder, because the system's module cache was not w
 The three new Swift tests of the file store and the encoder were also run against the code
 without their fixes, where all three fail.
 
+### Run by the owner after the merge (2026-12-15, commit `5587604`, macOS, outside the sandbox)
+
+| Command | Result |
+| --- | --- |
+| `npm run build` | "Website built in dist/web" |
+| `python tests/browser_smoke.py` (Chromium, the Playwright 1.65.3 install of round 2) | PASS |
+| `python tests/browser_smoke.py --engine webkit` | PASS |
+
+Both runs went through every step, including the changed one (one amount per balance food and no
+household total for the bundled sample) and the cross-tab step, whose notices are now filled one
+frame after a render.
+
 ### Not run
 
-- **`tests/browser_smoke.py`**, in any browser (none in the sandbox). One step changed: the
-  bundled sample now shows one amount per balance food and no household total. Notices are now
-  filled one frame after a render; the test's assertions on them wait, so they are expected to
-  hold, but this and the other website changes of this round (page titles, the household panel,
-  the food form) have not been seen in a browser.
+- **`tests/browser_smoke.py` in Firefox**, and in WebKit on Linux: as in round 2. The website
+  changes of this round that the test does not assert (page titles, the food form's computed
+  energy in the food's unit, forced colours, the room below a focused field) have not been
+  looked at in a browser.
 - **The Mac app itself.** The food editor's empty analysis fields, the Return and Escape keys in
   three sheets and the weigh-in field's error state are not covered by unit tests.
 - **The workflows on GitHub**, a build with Swift 6.1, and Firefox: as in round 2.
