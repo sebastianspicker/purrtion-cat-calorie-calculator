@@ -213,6 +213,15 @@ final class CalculatorTests: XCTestCase {
         let needs = try PlanCodec.csv(plan, asOf: Self.asOf).components(separatedBy: "\r\n")[3]
         XCTAssertTrue(needs.contains(",\"needs-input\",\"\",\"\","), needs)
     }
+    func testCSVPrintsTheStartAsTheAppsDoNeverBelowTheFloor() throws {
+        var plan = try PlanCodec.sample()
+        plan.cats[0].weightKg = 3.5; plan.cats[0].goal = .loss; plan.cats[0].profile.bcs = 6; plan.cats[0].profile.verifiedIntakeKcal = 120
+        let estimate = try CalorieCalculator.calculate(plan, asOf: Self.asOf).cats[0].estimate
+        XCTAssertEqual(estimate.startKcal, estimate.floorKcal)
+        XCTAssertEqual(estimate.floorKcal ?? 0, 100.0589197322151, accuracy: 1e-9) // nearest whole kcal is 100, below the floor
+        let row = try PlanCodec.csv(plan, asOf: Self.asOf).components(separatedBy: "\r\n")[1]
+        XCTAssertTrue(row.contains("\"ok\",\"101\",\"100–113\""), row)
+    }
     func testCSVFormulaGuardUsesFirstUnicodeScalar() {
         for risky in ["\n=1", "\r=1", "=\u{301}1", "@x", "-1", "+1", "\t1", "=1"] {
             XCTAssertTrue(PlanCodec.csvCell(risky).hasPrefix("\"'"), risky.debugDescription)

@@ -186,6 +186,12 @@ test('CSV starts with a UTF-8 byte-order mark, then the header', () => assert.ok
 test('CSV writes fixed meals with two decimals, not float noise', () => {
   assert.ok(planToCSV(seed, opts).split('\r\n')[1].startsWith('"Luna","4","maintain","190","170.00","159.13","0"'));
 });
+test('CSV prints the estimate start as the apps do: never below the floor', () => {
+  const p = clone(); Object.assign(p.cats[0], { weightKg: 3.5, goal: 'loss' }); Object.assign(p.cats[0].profile, { bcs: 6, verifiedIntakeKcal: 120 });
+  const e = calculatePlan(p, opts).cats[0].estimate;
+  assert.equal(e.startKcal, e.floorKcal); close(e.floorKcal, 100.0589197322151); // nearest whole kcal is 100, below the floor
+  assert.ok(planToCSV(p, opts).split('\r\n')[1].includes('"ok","101","100–113"'));
+});
 test('CSV includes the estimate start and range when available', () => {
   const row = planToCSV(seed, opts).split('\r\n')[2];
   const e = calculatePlan(seed, opts).cats[1].estimate;

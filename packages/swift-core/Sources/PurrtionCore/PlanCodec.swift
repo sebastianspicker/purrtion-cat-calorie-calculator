@@ -83,7 +83,9 @@ public enum PlanCodec {
             rows.append([cat.name, number(cat.weightKg), cat.goal.rawValue, number(cat.targetKcal), fixed(r.fixedGrams, 2), fixed(r.fixedKcal, 2),
                 number(cat.extraKcal), plan.foods.first { $0.id == cat.balanceFoodId }!.name, fixed(r.balanceGramsExact, 4),
                 String(r.balanceGramsRounded), fixed(r.roundedDailyKcal, 2), e.status.rawValue,
-                e.startKcal.map { fixed($0, 0) } ?? "",
+                // As both apps print it: the nearest whole kcal, raised to the next whole number when that falls below the floor.
+                // (The apps also cap the printed start at the 3000 kcal a target may have; the file keeps the estimate's own figure.)
+                e.startKcal.map { fixed(max($0.rounded(), (e.floorKcal ?? -.infinity).rounded(.up)), 0) } ?? "",
                 e.lowKcal.flatMap { low in e.highKcal.map { "\(fixed(low, 0))–\(fixed($0, 0))" } } ?? "",
                 r.warnings.map(\.rawValue).joined(separator: "; ")])
         }
