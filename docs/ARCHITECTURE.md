@@ -95,7 +95,9 @@ sequenceDiagram
 ```
 
 The sample plan (steps 3–4) is always loaded: it is what an empty browser shows and what
-"Reset to the sample plan" restores. Step 6 falls back to `purrtion.plan.v1` when the v2 key is
+"Reset to the sample plan" restores. Its birth, neutering and weigh-in dates are written for
+2026-10-09 and are moved to sit relative to today whenever it is used (`sampleAsOf`; on the Mac
+`PlanCodec.sample(asOf:)`), so the example never shows stale weigh-ins. Step 6 falls back to `purrtion.plan.v1` when the v2 key is
 absent. In recovery mode (step 10) the app shows the sample and refuses to save over the damaged
 text until the user imports or resets, which first copies it to `purrtion.plan.v2.recovery`.
 Step 12 happens in `household()`; every page recalculates the whole plan on each render, with today's
@@ -280,9 +282,13 @@ A future schema needs an explicit migration and new golden cases, not field gues
 | Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the Method page exports it. |
 | Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the Method page exports it. Never overwrites `.recovery`. |
 | Browser language | `purrtion.locale` | `en` or `de`; otherwise the browser language, German if it starts with "de". |
-| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest; a plan that only reached memory is backed up too). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. |
+| Browser theme | `purrtion.theme` | `light` or `dark`; absent means "match the system". |
+| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest; a plan that only reached memory is backed up too). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
+| Mac language | the app's preferences (UserDefaults) | English, German or "System". |
 
-A `storage` event from another tab reloads the plan when there are no unsaved edits. With
+A `storage` event from another tab reloads the plan when there are no unsaved edits. A page
+restored from the back/forward cache gets no such event, so it compares on `pageshow`
+(`PlanStore.checkMissed`). With
 unsaved edits the in-memory plan is kept and a conflict notice is shown; saving then overwrites
 the other tab's change (no merge). Unreadable data written elsewhere enters recovery mode.
 
@@ -291,6 +297,9 @@ editors accept (`roundToEditorPrecision` / `Plan.roundedToEditorPrecision`): wei
 kcal, grams and percentages 2, food energy 4. Activity shares are re-split in hundredths by largest
 remainder, so they still add up to 100 %; if rounding shares or analysis percentages would make the
 plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+The same step reduces reproduction data to what the editors save: a file can mark a male or
+neutered cat as pregnant or nursing, the editors hide that field for such a cat, and the engine
+would calculate for a queen.
 The engines themselves calculate with the exact values they are given.
 
 ## Internationalisation
@@ -299,7 +308,7 @@ Languages are English and German. Engine texts come from `shared/messages.json` 
 generated tables (`messages`, and `Messages.message` on the Mac). UI strings live in
 `apps/web/src/i18n.ts` (typed key set; the German table must have the same keys) and in
 `apps/macos/Sources/Support/L10nStrings.swift` (`L10n.swift`). Numbers are formatted per locale.
-Not yet localised: validation error messages and CSV column headers (see the roadmap).
+Not yet localised: the errors for a malformed import file and the CSV column headers (see the roadmap).
 
 ## Mathematics display
 
@@ -352,17 +361,21 @@ flowchart LR
 ```
 
 `npm run check` is drift checks, `tsc --noEmit`, the build and the Node tests, in that order; a
-failure stops the deploy. The Mac app is built locally only: `build_and_run.sh` stages the
-`.app` and signs it ad hoc (`codesign --sign -`). There is no Developer ID signing,
+failure stops the deploy. `build.mjs` replaces `dist/web` only if that folder carries its
+marker file and is not reached through a symbolic link. The Mac app is built locally and in CI:
+`build_and_run.sh` stages the `.app`, signs it ad hoc (`codesign --sign -`) and verifies the
+signature and the bundled sample plan. There is no Developer ID signing,
 notarisation or release upload in this repository.
 
 CI (`.github/workflows/ci.yml`) runs only on a manual run or on a pull request opened by
-Dependabot. The `web` job runs `npm ci`, `npm run check`, the source-archive test and the
-Playwright smoke test in Chromium, WebKit and Firefox; the `macos` job runs the shared-file
-check, `swift test` and `build_and_run.sh --build-only`. GitHub Pages
+Dependabot. The `web` job runs `npm ci`, `npm run check` and the source-archive test; the
+`browser` job runs the Playwright smoke test once per engine (Chromium, WebKit, Firefox), so one
+failing engine does not hide the others; the `macos` job runs the shared-file check, `swift test`
+and `build_and_run.sh --build-only` in the release configuration. GitHub Pages
 (`.github/workflows/pages.yml`) deploys only when someone runs the workflow by hand on `main`
-(a push does not deploy): it runs `npm run check` and publishes `dist/web` with the official
-Pages actions (repository setting: Pages source "GitHub Actions").
+(a push does not deploy): it runs `npm run check` and the smoke test in Chromium and WebKit, and
+publishes `dist/web` with the official Pages actions only if they pass (repository setting:
+Pages source "GitHub Actions").
 
 ## Extension points
 

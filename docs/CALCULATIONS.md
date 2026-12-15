@@ -175,7 +175,8 @@ Other:
 - `calculatePlan` requires `asOf` (`YYYY-MM-DD`).
 - Decimal point or comma is accepted in UI number fields. Thousands separators, negative numbers,
   empty required values and non-finite values are rejected. JSON uses the decimal point.
-- Validation messages are currently English only (see the roadmap).
+- Messages for values the editors can reject are localised; errors for a malformed import file are
+  English only (see the roadmap).
 
 ## Boundaries
 

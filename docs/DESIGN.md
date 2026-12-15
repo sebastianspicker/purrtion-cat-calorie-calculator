@@ -58,7 +58,8 @@ A horizontal kcal/day scale, which is where the visual boldness is spent:
 - dashed alert line, labelled: floor (60 % of ideal-weight RER)
 - sakura paw-print pin: the owner's target
 
-The paw pin's glide (≤ 300 ms, off under reduced motion) is the **only** decorative animation.
+The paw pin's glide (≤ 300 ms, off under reduced motion) is the **only** decorative animation
+besides the Easter-egg hat below.
 The ruler always has a text equivalent with the same numbers.
 
 ## Brand and characters

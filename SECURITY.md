@@ -8,11 +8,16 @@ ordinary links that open only when selected.
 ## Where data lives
 
 - **Browser:** `localStorage` key `purrtion.plan.v2` (the plan), `purrtion.plan.v1` (an older
-  plan, read for migration and never deleted by the app), `purrtion.plan.v2.recovery` (a copy of
-  unreadable data, written only on an explicit recovery action) and `purrtion.locale` (language).
-  Data belongs to the site's origin.
-- **Mac:** `~/Library/Application Support/Purrtion/plan.json`, plus backups
-  (`plan-v1-backup.json`, timestamped copies) in the same folder.
+  plan, read for migration and never deleted by the app), `purrtion.plan.v2.previous` (the whole
+  plan that the last import or reset replaced), `purrtion.plan.v2.recovery` (a copy of
+  unreadable data, written only on an explicit recovery action), `purrtion.locale` (language)
+  and `purrtion.theme` (light or dark). Data belongs to the site's origin. The app never deletes
+  the `previous` and `recovery` copies: resetting the plan does not erase the earlier plan from
+  the browser. To remove everything, clear the site's data in the browser settings.
+- **Mac:** `~/Library/Application Support/Purrtion/plan.json`, plus backups in the same folder:
+  `plan-v1-backup.json`, `plan-backup-*.json` (the five newest are kept) and
+  `plan-recovery-*.json` (unreadable data, never removed by the app). The language choice is
+  stored in the app's preferences. To remove everything, delete that folder.
 - Neither is encrypted by the application. Anyone with access to the device or browser profile
   can read it. Exports contain cat names, weights, ages, health notes, weight logs and plans:
   keep private information out of public bug reports and shared examples.
@@ -47,7 +52,7 @@ that publishes nothing else, and export a backup regularly.
   rendering), copied verbatim from the published npm package, served from the same origin and
   pinned by version in `apps/web/vendor/README.md`. The font files are likewise local.
   Review the table there when updating. The npm development dependency is TypeScript only.
-- The local preview server binds to loopback, serves GET and HEAD only, and confines reads to
+- The local preview server binds to 127.0.0.1 unless `HOST` is set, serves GET and HEAD only, and confines reads to
   `dist/web` (no path escape through `..` or symlinks). Do not expose it as a production service.
 
 Unreadable existing data is not silently overwritten. Storage failures are shown. Export a

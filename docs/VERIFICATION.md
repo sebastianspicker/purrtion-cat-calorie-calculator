@@ -1,8 +1,9 @@
 # Verification
 
 What was actually run for the v2 work (engine, schema v2, estimator, UI, brand), and what was
-not. These are results of executed commands, not CI results inferred from workflow files. The
-workflows in `.github/workflows` have not yet run on GitHub.
+not. These are results of executed commands, not CI results inferred from workflow files.
+Each section is a dated record and is not rewritten later; the state of the GitHub workflows
+and the newest test counts are in the latest dated section at the end.
 
 ## Executed
 
@@ -160,10 +161,12 @@ The run did not test downloads or OS print dialogs.
 
 ## Not verified
 
-- Safari and Firefox. Only Chromium was run.
-- The GitHub Actions workflows (`ci.yml`, `pages.yml`) and the deployed GitHub Pages site,
-  including behaviour under the repository path prefix.
-- The SwiftUI app as described above; no signed, notarised or universal Mac binary exists.
+- Safari and Firefox on the current code. The smoke test last completed in WebKit and Firefox in
+  the CI run of 2026-10-18; no engine has completed it since 2026-11-02, see the 2026-12-15 section.
+- A fully passing run of the CI workflow (`ci.yml`): every run on GitHub has failed in one job or
+  the other, see the 2026-12-15 section. The Pages workflow has deployed (last on 2026-10-18).
+- The SwiftUI app's windows, menus and dialogs, other than by hand; no notarised or universal
+  Mac binary exists.
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 

@@ -3,8 +3,8 @@
 Normative specification for the schema v2 plan, the energy estimator, the food-analysis
 calculator, the monitoring loop and nutrient checks. Both engines (TypeScript
 `packages/core`, Swift `packages/swift-core`) implement exactly this. Evidence and sources
-for every constant are in [SCIENCE.md](SCIENCE.md); section numbers in brackets such as
-(§7.1) refer to it. The model decisions D1–D10 of the 2026-10-09 audit are explained in
+for every constant are in [SCIENCE.md](SCIENCE.md). A bare section number in brackets such as
+(§3.2) refers to this document; references to the evidence name SCIENCE.md. The model decisions D1–D10 of the 2026-10-09 audit are explained in
 SCIENCE.md §16. Allocation arithmetic (portions, rounding, activities) is in
 [CALCULATIONS.md](CALCULATIONS.md).
 
@@ -109,7 +109,7 @@ Profile:
 MedicalFlag: chronic, giving `reference-only` status: `ckd`, `diabetes`, `hyperthyroid`, `gi`,
 `pancreatitis`, `urinary`, `cancer`, `prescription-diet`, `other`. Acute, giving `refer` status:
 `hepatic-lipidosis`, `hospitalised`, `not-eating`, `clinical-signs`. The UI explains `not-eating`
-as "not eating for 24 h or more" (§12.6). `clinical-signs` covers vomiting, diarrhoea,
+as "not eating for 24 h or more" (SCIENCE.md §12.6). `clinical-signs` covers vomiting, diarrhoea,
 lethargy, straining to urinate, or drinking/urinating more.
 
 WeightEntry: `{ id, date: YYYY-MM-DD, weightKg: 0.1–40, bcs: 1–9 | null }`.
@@ -178,7 +178,7 @@ Status precedence: `refer` > `needs-input` > `reference-only` > `ok`. With `refe
 
 ### 3.2 Stage and inputs
 
-1. **Refer stops** (§12.6). Each adds a reason:
+1. **Refer stops** (SCIENCE.md §12.6). Each adds a reason:
    - `neonate`: age in days < 56.
    - `end-of-life`: `endOfLife`.
    - `acute-medical`: any acute medical flag.
@@ -266,6 +266,9 @@ $$\text{floor} = 0.6 \times \mathrm{RER}(\mathrm{IBW})$$
 and no goal adjustment (no loss, gain, `loss-not-indicated` or `gain-not-indicated` handling;
 `overweight-consider-loss` is not added). Notes: `medical-vet-plan`, plus
 `diabetes-low-carb-info` if diabetic. Floor, `idealWeight` and `referenceBand` as for adults.
+This paragraph is for the stages adult and senior. A chronic flag on a kitten, a pregnant or a
+nursing cat keeps that stage's own equation below; the status becomes reference-only and
+`medical-vet-plan` is added to that stage's notes.
 
 **Kitten, status ok (D4).**
 
@@ -392,7 +395,7 @@ conversion.
   (sum of per-cat rounded containers per food, ordered by first appearance in `cats`).
 - Warning `complementary-dry-food` becomes `complementary-balance-food`.
 - The other v1 warnings and all rounding rules are unchanged.
-- The `estimated-energy` warning text adds that declared energy can differ from measured energy, with uncertainty depending on food and method (§10.3).
+- The `estimated-energy` warning text adds that declared energy can differ from measured energy, with uncertainty depending on food and method (SCIENCE.md §10.3).
 
 ---
 

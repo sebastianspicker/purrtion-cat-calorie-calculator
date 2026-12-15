@@ -17,6 +17,9 @@ professional work. The planner is a work in progress and a starting point for ad
 than a finished clinical product. Review the documented equations, assumptions and verification
 limits, test changes, and keep backups of your plans.
 
+Purrtion is in alpha testing. [docs/ALPHA.md](docs/ALPHA.md) says what that means, what is known
+not to work yet, how to back up a plan and how to report a problem.
+
 **Disclaimer.** This is not veterinary advice, diagnosis or a therapeutic feeding prescription.
 Arithmetic verification does not establish clinical suitability for an individual cat. You
 remain responsible for feeding decisions; discuss health, diet and weight-management needs with
@@ -43,25 +46,26 @@ flowchart LR
 - **Nutrient checks.** Protein per 1,000 kcal and carbohydrate share are checked against the cat's life stage and health notes, where the foods have an analysis.
 - **Guided setup.** Professor Purr, the in-app guide, walks you through adding a cat step by step.
 - **English and German.** The interface and all messages are available in both languages.
-- **Local-first.** There is no account, backend or analytics. Your plan stays in your browser or in a file on your Mac. Export and import JSON; export CSV; print.
+- **Local-first.** There is no account, backend or analytics. Your plan stays in your browser or in a file on your Mac. Export and import JSON; export CSV; print (website).
 
 ### Safety principle
 
-Purrtion never changes a cat's calorie target by itself. An estimate is a separately labelled suggestion. The target changes only when you choose "Use estimate as target" or "Apply suggestion" and confirm, and a target set by a veterinarian is never presented as something to overwrite.
+Purrtion never changes a cat's calorie target by itself. An estimate is a separately labelled suggestion. The target changes only when you choose "Use … kcal/day as target" or "Apply suggestion" and confirm, and a target set by a veterinarian is never presented as something to overwrite.
 
 Purrtion does not calculate for, and refers you to a veterinarian instead, when a cat is:
 
 - younger than 8 weeks;
-- at the end of life, hospitalised, not eating, or showing clinical signs (for example vomiting or straining to urinate);
+- at the end of life, hospitalised, not eating, showing clinical signs (for example vomiting or straining to urinate), or has hepatic lipidosis;
 - underweight (BCS 3 or lower) or has severe muscle loss;
 - changing weight quickly, or a kitten that is not growing;
-- eating a verified amount below the safe floor (60 % of ideal-weight resting energy requirement).
+- a kitten that has reached its expected adult weight before 12 months;
+- on a weight-loss plan while eating a verified amount below the safe floor (60 % of ideal-weight resting energy requirement).
 
 For chronic conditions (for example kidney disease or diabetes), pregnancy and lactation, Purrtion shows a reference value only and points to the veterinarian's plan.
 
 ## Try the example household
 
-The app starts with an example household of five cats, so you can see every feature before entering your own cats. The foods are illustrative example values, not products. Results below are computed as of 2026-10-09; energy values are kcal per day.
+The app starts with an example household of five cats, so you can see every feature before entering your own cats. The foods are illustrative example values, not products. The birth dates and weigh-ins of the example are set relative to the day you open or reset it (in the file they are written for 2026-10-09), so it looks like the table below on any day; once you save it, it ages like your own plan. Energy values are kcal per day.
 
 | Cat | Icon | Situation | Estimate | Target | Balance food | Portion |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -95,7 +99,7 @@ npm run preview    # serve that build locally
 ### Publish on GitHub Pages
 
 1. In the repository settings, open **Pages** and set the source to **GitHub Actions**.
-2. In **Actions**, select **Deploy website to GitHub Pages**, choose **Run workflow** and select `main`. The workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) runs `npm run check` and deploys `dist/web/`. Pushes and pull requests do not deploy the site.
+2. In **Actions**, select **Deploy website to GitHub Pages**, choose **Run workflow** and select `main`. The workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) runs `npm run check` and the browser smoke test (Chromium and WebKit), and deploys `dist/web/` only if both pass. Pushes and pull requests do not deploy the site.
 3. The site is served at `https://<user>.github.io/<repository>/`. All URLs in the site are relative, so it works under that path prefix. The build adds `.nojekyll`.
 
 Browser data belongs to the site's origin. Changing the domain or repository name starts with an empty plan; export JSON first. Any other static host works too: deploy the whole `dist/web/` directory.
@@ -107,10 +111,10 @@ Requires macOS 14 or later and a Swift 6 toolchain with a macOS SDK (Xcode 16 or
 ```sh
 ./script/build_and_run.sh                 # build, stage dist/Purrtion.app, launch
 ./script/build_and_run.sh --build-only    # build and stage only
-swift test                                # the Swift core tests (and, on macOS, the app's quit rules)
+swift test                                # the Swift core tests (and, on macOS, the app's helper and quit-prompt tests)
 ```
 
-The script stages a locally ad-hoc-signed app for your machine's architecture. It is not notarised, not universal and not an App Store or Developer ID release. The package also opens in Xcode through `Package.swift`.
+The script stages a locally ad-hoc-signed app for your machine's architecture and checks the result (sample plan in the bundle, valid signature). It is not notarised, not universal and not an App Store or Developer ID release. The package also opens in Xcode through `Package.swift`.
 
 #### Share the app with testers
 
@@ -131,7 +135,7 @@ Without a Developer ID certificate the app can only be ad-hoc signed, so macOS b
 
 Settings (⌘,) shows the version and build the tester is running, and **Help → Report a Problem…** opens the issue tracker.
 
-The SwiftUI executable has been built and linked by SwiftPM; the native GUI and staged app bundle have not been run. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The app is built, staged and signature-checked by the script and by CI. Its windows, menus and dialogs are checked by hand only; no automated test drives the GUI. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Repository layout
 
@@ -156,7 +160,7 @@ shared/
 brand/                   Logo, app icon, cat icon sprite, brand notes
 script/                  build, dev, serve, gen_shared.mjs, sync_shared.sh, build_and_run.sh, package_source.py
 tests/                   Optional Playwright browser smoke test
-docs/                    Engine, science, calculations, architecture, verification, roadmap
+docs/                    Engine, science, calculations, architecture, verification, roadmap, alpha notes
 .github/workflows/       ci.yml and pages.yml
 ```
 
@@ -166,11 +170,11 @@ There are two separate implementations of the engine (TypeScript and Swift). The
 
 ```sh
 npm ci
-npm run check      # 359 Node tests (core engine, web store and UI), plus drift and type checks
-swift test         # 56 Swift XCTest methods
+npm run check      # Node tests (core engine, web store and UI), plus drift and type checks
+swift test         # Swift XCTest suites (core engine, file storage, app helpers)
 ```
 
-Both engines run the same 117 golden cases in `shared/golden-cases.json`. After changing `shared/energy-model.json`, `shared/messages.json`, `shared/default-plan.json` or `shared/golden-cases.json`, run `npm run gen:shared` and `npm run sync:shared`; `npm run check` fails on drift.
+Test counts for each dated run are in [docs/VERIFICATION.md](docs/VERIFICATION.md). Both engines run the same 117 golden cases in `shared/golden-cases.json`. After changing `shared/energy-model.json`, `shared/messages.json`, `shared/default-plan.json` or `shared/golden-cases.json`, run `npm run gen:shared` and `npm run sync:shared`; `npm run check` fails on drift.
 
 Optional browser smoke test (Playwright with Chromium):
 
@@ -183,11 +187,11 @@ npm run build
 python tests/browser_smoke.py
 ```
 
-Options: `--engine webkit` or `--engine firefox` runs the same steps in Safari's engine or Firefox (install it with `python -m playwright install webkit` or `firefox`), `--screenshots <dir>` saves screenshots, `--browser <path>` uses an existing browser executable, and `--isolated` loads the built assets without a local HTTP origin (it does not test real storage persistence). CI runs the default, WebKit and Firefox modes for Dependabot-authored pull requests or explicit manual runs. What has and has not been verified is listed in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Options: `--engine webkit` or `--engine firefox` runs the same steps in Safari's engine or Firefox (install it with `python -m playwright install webkit` or `firefox`), `--screenshots <dir>` saves screenshots, `--browser <path>` uses an existing browser executable, and `--isolated` loads the built assets without a local HTTP origin (it does not test real storage persistence). CI runs the Chromium, WebKit and Firefox modes, one job each, for Dependabot-authored pull requests or explicit manual runs; the Pages deploy runs Chromium and WebKit first. What has and has not been verified is listed in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Data and privacy
 
-The website stores the plan in your browser (`localStorage`, key `purrtion.plan.v2`) and the language choice in `purrtion.locale`. The Mac app stores `~/Library/Application Support/Purrtion/plan.json`. When an import or reset replaces a saved plan, the replaced text is kept (`purrtion.plan.v2.previous`, or `purrtion.plan.v2.recovery` for unreadable data) and can be exported from the Method page. Neither is encrypted by the app. Keep exported backups; clearing site data or using private browsing can remove the browser copy.
+The website stores the plan in your browser (`localStorage`, key `purrtion.plan.v2`), the language choice in `purrtion.locale` and the light/dark choice in `purrtion.theme`. The Mac app stores `~/Library/Application Support/Purrtion/plan.json` and its language choice in its preferences. When an import or reset replaces a saved plan, the replaced text is kept: on the website in `purrtion.plan.v2.previous` (or `purrtion.plan.v2.recovery` for unreadable data), exportable from the Method page; on the Mac as `plan-backup-*.json` next to `plan.json` (the five newest; `plan-recovery-*.json` for unreadable data is never removed). Neither is encrypted by the app. Keep exported backups; clearing site data or using private browsing can remove the browser copy.
 
 The website has no analytics, no cookies, no remote fonts or scripts and no API. GitHub Pages, like any host, logs requests. The website and the Mac app do not synchronise with each other: export JSON from one and import it in the other. See [SECURITY.md](SECURITY.md).
 

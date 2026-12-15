@@ -10,8 +10,9 @@ the engine messages, the opt-in energy estimator, food-label analysis and nutrie
 2. **Adjustment history.** Record each applied target change with its date and reason. The engine
    needs it for two rules that are now advice only: at most one change per 2 weeks, and a second
    plateau leads to a veterinary check (ENGINE.md §6, "Not implemented").
-3. **Localised validation errors and CSV headers.** Import and validation messages and the CSV
-   column headers are English only.
+3. **Localised import errors and CSV headers.** Messages for a field the editors can reject are
+   localised. The errors for a malformed import file (invalid JSON, wrong schema version, missing
+   references, duplicate IDs) and the CSV column headers are English only.
 4. **Installable offline web app (PWA).** A service worker and manifest. Nothing of this exists
    today; the site needs the network on first load.
 5. **Synchronisation.** Explicit, consent-based sync between devices, with conflict handling,

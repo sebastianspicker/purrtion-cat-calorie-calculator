@@ -522,7 +522,8 @@ Close monitoring and an appropriate diet remain necessary; the floor is not a re
   BCS changes. If MCS worsens, check protein intake and rate of loss [5].
 * Plateau: the sources give no cat-specific plateau rule beyond the 10-20 % step; metabolism may "reset at a lower rate"
   [5]. Engine (X): when the loss is slower than 0.25 %/wk over a weighing window spanning at least 21 days, decrease by
-  10 %, never below the floor; after two such steps refer to veterinarian (check disease, food measurement error, treats).
+  10 %, never below the floor. A second such step should lead to a veterinary check (disease, food measurement error, treats);
+  the app shows this as advice only, because the engine keeps no adjustment history yet (ENGINE.md §6, "Not implemented").
 * Diet: therapeutic weight-loss diets are recommended when restricting to ≤ RER; high protein spares lean mass;
   protein and fibre add satiety; high-moisture foods may help in cats; change diets over 4-7 days [4][5].
   Protein at least 5 g/kg of **target** body weight per day during loss (Hoelmkjaer; S) [13b]. Example, IBW 4.6 kg: 23 g
@@ -753,7 +754,7 @@ kcal–kJ: $\text{kcal} = \text{kJ} / 4.184$ (existing repo behaviour). Example:
 
 Principle (unchanged): **the engine suggests a range and a starting point; it never silently overrides a vet-set target.**
 A target the user enters (or marks "set by vet") always wins; the engine's number is shown beside it with the difference.
-The normative rules are in `docs/ENGINE.md`; this section gives the model and its reasoning. The decisions D1-D7 from the
+The normative rules are in `docs/ENGINE.md`; this section gives the model and its reasoning. The decisions D1-D10 from the
 2026-10-09 audit are marked and explained in section 16.
 
 ### 12.1 Inputs
@@ -767,7 +768,7 @@ The normative rules are in `docs/ENGINE.md`; this section gives the model and it
 | `bcs` | 1-9 integer | required for adults; images/definitions in UI |
 | `mcs` | `normal`/`mild`/`moderate`/`severe` | optional but required ≥12 y |
 | `idealBwKg` + `idealBwSource` | number + `veterinarian`/`estimate` | stored ideal weight; a vet value, or the BCS estimate the owner adopted with a weight-loss plan (D3). Used as-is; re-derived from BCS only when empty |
-| `expectedAdultBwKg` | number | kittens; ends the kitten stage when reached |
+| `expectedAdultBwKg` | number | kittens; reaching it before 12 months keeps the kitten stage and refers for growth reassessment (D9) |
 | `repro` | `none`/`gestation`/`lactation` + `litterSize`, `lactationWeek` | queens |
 | `medical` | list of flags (CKD, DM, hyperthyroid, GI, HL, urinary, cancer, hospitalised, other) | any → reference only or referral |
 | `vetTargetKcal` | number | optional, wins |
@@ -932,10 +933,10 @@ analysis (as-fed %):
 | BCS ≤3/9 or MCS severe | HR 4.67 at BCS 3 [19]; emaciation requires work-up; refeeding risk [28]. BCS 9 alone is not a stop in the engine: it adds the note `overweight-consider-loss`; any clinical sign refers through the `clinical-signs` flag (last row) |
 | unintended weight change ≥5 % in 4 weeks, or any loss > 2 %/wk outside a weight-loss plan | disease signal; AAHA upper rate [5] |
 | on a weight-loss plan: loss faster than 3 %/wk, or ≥ 8 % in 28 days, or a gain ≥ 5 % in 28 days | hepatic-lipidosis safety, above the AAHA 2 %/wk alert (X, D5) |
-| verified intake of a weight-stable cat below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | a further cut would go below the floor; needs a work-up (X, D1) |
+| on a weight-loss plan (goal `lose`, ideal weight below the current weight): verified intake of a weight-stable cat below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | a further cut would go below the floor; needs a work-up (X, D1). For any other cat the verified intake is not evaluated |
 | not eating (anorexia) ≥ 24 h, any cat (flag `not-eating`, acute) | HL risk; AAHA 72 h/≤1/3 RER tube trigger is the hospital limit [4]; the single 24 h figure is X (conservative). An earlier draft distinguished 24 h (weight-loss plan or BCS ≥7) from 48 h (any cat); the engine and UI use 24 h for every cat |
 | `repro` ≠ none (pregnant/lactating) | calculation shown as reference only, plus banner: lactation needs vary widely; queens usually cannot meet needs [13] |
-| goal `lose` with kcal would fall below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | app referral policy (X), informed by AAHA's restriction risks [5, printed p. 8]; section 7.1 |
+| goal `lose` with kcal would fall below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | **not a stop** in the engine: the start and the range are clamped to the floor, a target below it is shown with a prominent warning beside the calculation, and a plateau cut that would cross it gives the `at-floor` referral suggestion instead (X), informed by AAHA's restriction risks [5, printed p. 8]; section 7.1 |
 | kitten with adult weight unknown | **not a stop** in the engine: NRC cannot be applied, so the start is the interpolated FEDIAF band midpoint with the note `kitten-adult-weight-unknown`, and the app asks for the adult weight (3.1, D4). An earlier draft made this a stop below 4 months |
 | user/vet target differs from engine range by >30 % | show both, never overwrite; recommend vet confirmation |
 | vomiting, diarrhoea, lethargy, straining to urinate, drinking/urinating more | any clinical sign → vet; (X, standard practice) |
