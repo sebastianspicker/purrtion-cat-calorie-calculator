@@ -95,7 +95,15 @@ def main() -> None:
             page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
             # Confirmations are accepted unless a step sets this to False to test the cancel path.
             accept_dialogs = {"value": True}
-            page.on("dialog", lambda dialog: dialog.accept() if accept_dialogs["value"] else dialog.dismiss())
+            dialogs: list[str] = []
+
+            def on_dialog(dialog) -> None:
+                dialogs.append(dialog.message)
+                if accept_dialogs["value"]:
+                    dialog.accept()
+                else:
+                    dialog.dismiss()
+            page.on("dialog", on_dialog)
 
             def shoot(name: str) -> None:
                 if args.screenshots:
@@ -199,7 +207,6 @@ def main() -> None:
             expect(page.locator(".energy-ruler")).to_have_attribute("aria-label", re.compile("Your target 220"))
             page.get_by_text("Why this number", exact=True).click()
             assert page.locator("details.why math").count() >= 3, "Formulas were not rendered as MathML"
-            start = int(re.sub(r"\D", "", page.get_by_test_id("estimate-start").inner_text()))
             # Add a weigh-in with a body condition score: it becomes the profile score and the current weight.
             # The weigh-in date cannot be in the future: the input has a max and the form rejects it as well.
             expect(page.locator('[name="log-date"]')).to_have_attribute("max", re.compile(r"^\d{4}-\d{2}-\d{2}$"))
@@ -218,8 +225,30 @@ def main() -> None:
             expect(page.locator("#weight-log").get_by_role("button", name=re.compile(r"^Remove .*2026$"))).to_have_count(1)
             expect(page.locator('[name="cat-weight"]')).to_have_value("5.8")
             expect(page.get_by_test_id("next-weigh-in")).to_be_visible()
-            start = int(re.sub(r"\D", "", page.get_by_test_id("estimate-start").inner_text()))
-            page.get_by_role("button", name=f"Use {start} kcal/day as target", exact=True).click()
+            # A figure shown for reference only (a chronic condition) is not offered as a target.
+            use = page.locator(".result-panel .use-estimate button")
+            expect(use).to_be_enabled()
+            page.locator('[name="medical-ckd"]').check()
+            expect(page.locator(".estimate-view")).to_have_attribute("data-status", "reference-only")
+            expect(use).to_be_disabled()
+            expect(use).to_have_text("Use estimate as target")
+            page.locator('[name="medical-ckd"]').uncheck()
+            expect(use).to_be_enabled()
+            # The button names the whole-kcal target: the estimate rounded to the nearest kcal, or one more if that fell below the safe floor.
+            shown = int(re.sub(r"\D", "", page.get_by_test_id("estimate-start").inner_text()))
+            start = int(re.search(r"Use (\d+) kcal/day as target", use.inner_text()).group(1))
+            assert start in (shown, shown + 1), (shown, start)
+            # A target set by the veterinarian is not replaced without saying so; declining keeps it.
+            page.locator('[name="cat-target-source"]').select_option("veterinarian")
+            accept_dialogs["value"] = False
+            use.click()
+            assert "Your veterinarian set the current target" in dialogs[-1], dialogs[-1]
+            expect(page.locator('[name="cat-target"]')).to_have_value("220")
+            expect(page.locator('[name="cat-target-source"]')).to_have_value("veterinarian")
+            accept_dialogs["value"] = True
+            page.locator('[name="cat-target-source"]').select_option("provisional")
+            use.click()
+            assert "Your veterinarian" not in dialogs[-1] and f"{start} kcal" in dialogs[-1], dialogs[-1]
             expect(page.locator('[name="cat-target"]')).to_have_value(str(start))
             expect(page.locator('[name="cat-target-source"]')).to_have_value("provisional")
             shoot("desktop-light-cat")
@@ -241,7 +270,13 @@ def main() -> None:
 
             # A future date of birth is refused, as in the wizard; the saved plan keeps the old date.
             page.locator('[name="cat-birth"]').fill("2999-01-01")
+            assert page.locator('[name="cat-birth"]').evaluate("e => e.validity.rangeOverflow"), "the date field has no max"
             page.get_by_role("button", name="Save cat plan", exact=True).click()
+            assert saved()["cats"][0]["profile"]["birthDate"] == cat0["profile"]["birthDate"]
+            # Without the field's own limit the form's rule still refuses the date and says why.
+            page.locator('[name="cat-birth"]').evaluate("e => e.removeAttribute('max')")
+            page.get_by_role("button", name="Save cat plan", exact=True).click()
+            expect(page.locator("form.editor-form .form-error").filter(has_text="in the future")).to_be_visible()
             assert saved()["cats"][0]["profile"]["birthDate"] == cat0["profile"]["birthDate"]
             page.locator('[name="cat-birth"]').fill(cat0["profile"]["birthDate"] or "")
 
@@ -279,7 +314,7 @@ def main() -> None:
             page.get_by_role("button", name="Food library", exact=True).click()
             dry = page.locator("form.food-editor").filter(has=page.locator('[name="dry-energy"]'))
             dry.locator('[name="dry-unit"]').select_option("kcal/100g")
-            # The converted value is rounded to the field's two decimals.
+            # The converted value is rounded to the field's four decimals.
             assert abs(float(dry.locator('[name="dry-energy"]').input_value()) - 1600 / 4.184) <= 0.00005
             for field, value in [("protein", "34"), ("fat", "14"), ("fibre", "3"), ("ash", "7")]:
                 dry.locator(f'[name="dry-{field}"]').fill(value)
@@ -380,8 +415,10 @@ def main() -> None:
             expect(wizard.get_by_test_id("estimate-start")).to_be_visible()
             expect(wizard.locator(".energy-ruler")).to_be_visible()
             expect(wizard.get_by_test_id("wizard-portion")).to_have_text(re.compile(r"^\d+ g$"))
-            expected = round(75 * 4.2 ** 0.67)
-            expect(wizard.locator(".wizard-summary")).to_contain_text(f"Use {expected} kcal/day as the starting target")
+            expect(wizard.locator(".wizard-summary")).to_contain_text(re.compile(r"Use \d+ kcal/day as the starting target"))
+            expected = int(re.search(r"Use (\d+) kcal/day as the starting target", wizard.locator(".wizard-summary").inner_text()).group(1))
+            # A typical neutered adult: 75 × BW^0.67 = 196.17 kcal/day.
+            assert abs(expected - 75 * 4.2 ** 0.67) < 1, expected
             shoot("desktop-light-wizard-summary")
             wizard.get_by_role("button", name="Create cat", exact=True).click()
             expect(page.get_by_role("heading", name="Wizard cat", exact=True)).to_be_visible()
@@ -409,10 +446,15 @@ def main() -> None:
             next_step()  # lifestyle: not sure
             wizard.locator('label.pill:has([name="wiz-bcs"][value="5"])').click()
             next_step()
+            # Sex and neutering are not known, so the wizard asks about pregnancy and nursing first.
+            expect(wizard.locator('[name="wiz-medical-not-eating"]')).to_have_count(0)
+            next_step()  # pregnant or nursing: no
             wizard.locator('[name="wiz-medical-not-eating"]').check()
             next_step()
             next_step()  # goal
-            next_step()  # foods
+            wizard.locator('[name="wiz-meal-food"]').select_option("wet-a")
+            wizard.locator('[name="wiz-meal-grams"]').fill("400")
+            next_step()  # foods: a fixed meal far above any target
             expect(wizard.locator(".referral-panel")).to_be_visible()
             expect(wizard.locator(".guide")).to_be_hidden()
             expect(wizard.get_by_test_id("estimate-start")).to_have_count(0)
@@ -421,6 +463,9 @@ def main() -> None:
             wizard.get_by_role("button", name="Create cat", exact=True).click()
             expect(wizard.locator(".form-error")).not_to_be_empty()
             wizard.locator('[name="wiz-own-kcal"]').fill("200")
+            # A referral shows grams only here too: no energy of the fixed meal, no "over the target" figure.
+            expect(wizard.locator(".wizard-portions")).to_contain_text("400 g")
+            expect(wizard.locator(".wizard-portions")).not_to_contain_text("kcal")
             wizard.locator('[name="wiz-own-source"]').select_option("veterinarian")
             wizard.get_by_role("button", name="Create cat", exact=True).click()
             expect(page.get_by_role("heading", name="Referral cat", exact=True)).to_be_visible()
@@ -445,7 +490,8 @@ def main() -> None:
             page.get_by_role("button", name="Cat 1", exact=True).click()
             expect(page.locator(".estimate-view")).to_contain_text("Weitere Angaben nötig")
             # Numbers in German fields use the decimal comma from the start, as after an edit.
-            expect(page.locator('[name="cat-weight"]')).not_to_have_value(re.compile(r"\."))
+            page.get_by_role("button", name="Cat 2", exact=True).click()
+            expect(page.locator('[name="cat-weight"]')).to_have_value("5,5")
             shoot("desktop-light-cat-de")
             page.get_by_role("button", name="Futterliste", exact=True).click()
             expect(page.locator("form.food-editor").first).to_contain_text("Rohprotein")

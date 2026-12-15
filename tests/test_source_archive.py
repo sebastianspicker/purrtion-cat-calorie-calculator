@@ -20,6 +20,9 @@ class SourceArchiveTests(unittest.TestCase):
                 "GEMINI.md", ".github/copilot-instructions.md",
                 ".claude/session.json", ".codex/environments/environment.toml", ".agents/handoff.md",
                 "ALPHA_AUDIT_REPORT.md", "ALPHA_IMPLEMENTATION_LEDGER.md", "ALPHA_PR_DESCRIPTION.md", ".env",
+                # Personal cat data: the private folder, saved plans, and the Mac app's backup and recovery files.
+                "private/my-household.plan.json", "nested/luna.plan.json", "plan.json",
+                "nested/plan-backup-1797346127-7244956E.json", "plan-recovery-1797346127-7244956E.json", "purrtion-plan.json",
             ]
             public = [
                 "LICENSE", "docs/ENGINE.md", "ALPHA_KNOWN_ISSUES.md", ".env.example",

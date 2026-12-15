@@ -70,6 +70,7 @@ purrtion-plan*.json
 purrtion-portions*.csv
 purrtion-recovery*.json
 plan-backup-*.json
+plan-recovery-*.json
 plan-v1-backup*.json
 plan.json
 *.plan.json
