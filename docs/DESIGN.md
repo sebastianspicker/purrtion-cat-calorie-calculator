@@ -22,7 +22,9 @@ that could be medically misread.
 | `panel` | `#FFFFFF` | `#272140` | stickers, tables, inputs |
 | `ink` | `#2B2541` | `#EEEAF8` | text, outlines |
 | `muted` | `#5E5878` | `#B9B2D2` | secondary text |
+| `field-line` | `#8A83A8` | `#8880AE` | border of text fields and selects on the website (at least 3:1 against panel and paper) |
 | `sakura` / `sakura-ink` | `#E8779E` / `#B3365F` | `#E8779E` / `#F7A3C0` | primary accent: fills / text and buttons |
+| `on-accent` | `#FFFFFF` | `#1D1930` | text on a primary button on the website. The Mac app's primary buttons keep the system's white label and are filled with `#B3365F` in both appearances (`Theme.accentFill`) |
 | `matcha` / `matcha-ink` | `#7CC49A` / `#2D7550` | `#7CC49A` / `#93DDB0` | ok, ideal condition |
 | `sky` / `sky-ink` | `#8DBDEB` / `#2C64A0` | `#8DBDEB` / `#A9CFF5` | estimate range, links, focus |
 | `yolk` / `yolk-ink` | `#F5CF6B` / `#7A5A00` | `#F5CF6B` / `#F5D57F` | warnings, notes |
@@ -58,7 +60,7 @@ A horizontal kcal/day scale, which is where the visual boldness is spent:
 - dashed alert line, labelled: floor (60 % of ideal-weight RER)
 - sakura paw-print pin: the owner's target
 
-The paw pin's glide (≤ 300 ms, off under reduced motion) is the **only** decorative animation
+The paw pin's glide (about 300 ms on the website, a short spring in the Mac app; off under reduced motion) is the **only** decorative animation
 besides the Easter-egg hat below.
 The ruler always has a text equivalent with the same numbers.
 
@@ -76,7 +78,8 @@ The ruler always has a text equivalent with the same numbers.
 
 - No mascot, characters or decoration on **referral, warning or error** panels. Those use a
   plain icon and clear text.
-- A `refer` status shows **no kcal numbers anywhere**, including the portions panel and the wizard.
+- A `refer` status shows **no kcal numbers anywhere on screen**, including the portions panel and the wizard.
+  The CSV export is a data file and still lists the saved target and the delivered kcal of every cat.
 - Copy is warm but precise. It never says "prescription" or "diagnosis", and it never suggests
   a number replaces a veterinarian.
 - Targets change only through explicit, confirmed actions. Veterinarian-set targets get the

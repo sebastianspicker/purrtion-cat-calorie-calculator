@@ -279,8 +279,8 @@ A future schema needs an explicit migration and new golden cases, not field gues
 | Where | Key or path | Notes |
 | --- | --- | --- |
 | Browser plan | `localStorage` `purrtion.plan.v2` | If absent, `purrtion.plan.v1` is read and migrated in memory. The v1 key is never deleted. |
-| Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the Method page exports it. |
-| Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the Method page exports it. Never overwrites `.recovery`. |
+| Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the "How it works" page exports it. |
+| Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the "How it works" page exports it. Never overwrites `.recovery`. |
 | Browser language | `purrtion.locale` | `en` or `de`; otherwise the browser language, German if it starts with "de". |
 | Browser theme | `purrtion.theme` | `light` or `dark`; absent means "match the system". |
 | Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest; a plan that only reached memory is backed up too). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
@@ -312,7 +312,7 @@ Not yet localised: the errors for a malformed import file and the CSV column hea
 
 ## Mathematics display
 
-The estimate explanations and the Method page show formulas as MathML. The web app calls the vendored Temml (`temml.min.js`,
+The estimate explanations and the "How it works" page show formulas as MathML. The web app calls the vendored Temml (`temml.min.js`,
 loaded with a same-origin script tag) from `apps/web/src/math.ts`. Only LaTeX built by the app is
 rendered, with numbers formatted by `texNumber()`; user text is never put into LaTeX. If Temml
 is missing or fails, the LaTeX source is shown in a `<code>` element. The vendored files, their
@@ -329,7 +329,7 @@ Usage rules are in `brand/README.md`. `script/build.mjs` copies the needed files
 ## Content Security Policy
 
 `apps/web/index.html` carries a CSP meta tag: `default-src 'self'` with `script-src`, `style-src`
-and `font-src` restricted to `'self'`, `img-src 'self' data:`, `connect-src 'self'`,
+and `font-src` restricted to `'self'`, `img-src 'self'`, `connect-src 'self'`,
 `object-src 'none'`, `base-uri 'self'` and `form-action 'none'`. The development server
 (`script/serve.mjs`) sends an equivalent HTTP header that also adds `frame-ancestors 'none'`,
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. `frame-ancestors` is not
@@ -379,7 +379,7 @@ Pages source "GitHub Actions").
 
 ## Extension points
 
-The clinical estimator exists as an opt-in, separately labelled estimate; it distinguishes an
+The clinical estimator is shown beside the plan as a separately labelled estimate, and adopting it is the user's choice; it distinguishes an
 estimate from an owner- or veterinarian-selected target and never writes `targetKcal`. Calculation
 helpers must not diagnose body condition: BCS and muscle condition are owner or veterinarian inputs.
 The weight log is a separate domain model beside the plan; meal logging should be separate as well.

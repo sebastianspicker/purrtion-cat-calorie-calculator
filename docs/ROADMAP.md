@@ -2,7 +2,7 @@
 
 These are future items, not claims about implemented functionality. Done and therefore not
 listed: weight tracking and trend suggestions, English/German localisation of the interface and
-the engine messages, the opt-in energy estimator, food-label analysis and nutrient checks.
+the engine messages, the energy estimator (adopting its value is the user's choice), food-label analysis and nutrient checks.
 
 1. **Native verification and release.** Build, link and run the SwiftUI app on a Mac; exercise
    file panels, menu commands, keyboard navigation, multi-window behaviour and accessibility.

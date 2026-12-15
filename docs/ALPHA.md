@@ -4,15 +4,22 @@ Purrtion is in alpha: it works end to end, but it has had few users, the medical
 been reviewed by a veterinarian, and details may still change. Please test it with the example
 household or with a copy of your own data, keep an exported backup, and report what goes wrong.
 
+On the website, prefer the example household or made-up names. The site is a GitHub Pages
+project site, and browsers give every site of the same GitHub account one shared storage area,
+so another site of that account could read the saved plan ([SECURITY.md](../SECURITY.md)). The
+Mac app keeps its plan in a file on your Mac.
+
 Nothing in Purrtion is veterinary advice. See the disclaimer in the [README](../README.md).
 
 ## What you can test
 
 - **Website:** <https://sebastianspicker.github.io/purrtion-cat-calorie-calculator/>. Use a
-  current version of Chrome, Edge, Safari or Firefox; older browsers are not tested. The footer
-  shows the version and build you are running.
-- **Mac app:** macOS 14 or later. You get a zip for your kind of Mac (Apple silicon or Intel).
-  The app is not notarised, so macOS asks you to allow it once; the steps are in the README
+  current version of Chrome, Edge, Safari or Firefox. An automated test runs in Chromium (the
+  engine of Chrome and Edge) and WebKit (Safari's engine) before each deploy; Firefox is tested
+  less often, and older browsers not at all. The footer shows the version and build you are
+  running.
+- **Mac app:** macOS 14 or later on a Mac with Apple silicon. This alpha has no build for Intel
+  Macs. The app is not notarised, so macOS asks you to allow it once; the steps are in the README
   under [Share the app with testers](../README.md#share-the-app-with-testers). Settings (⌘,)
   shows the version and build.
 
@@ -24,8 +31,9 @@ you like; "Reset to the sample plan" on the "How it works" page brings it back.
 
 - **No veterinary review.** The equations and thresholds follow published guidelines
   ([SCIENCE.md](SCIENCE.md)), but no veterinarian has checked the result.
-- **Checked by hand on the Mac.** The engine, storage and helper logic have automated tests. The
-  Mac app's windows, menus and dialogs do not; they are checked by hand before a build goes out.
+- **The Mac app's interface has no automated test.** The engine, storage and helper logic have
+  automated tests. The windows, menus and dialogs do not, and they have not been checked
+  systematically yet ([VERIFICATION.md](VERIFICATION.md)); expect rough edges there.
 - **No sync.** The website and the Mac app each keep their own plan. Move a plan with JSON
   export and import.
 - **Browser data stays in that browser.** A different browser, a private window or cleared site

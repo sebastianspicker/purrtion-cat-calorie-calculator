@@ -165,8 +165,11 @@ The run did not test downloads or OS print dialogs.
   the CI run of 2026-10-18; no engine has completed it since 2026-11-02, see the 2026-12-15 section.
 - A fully passing run of the CI workflow (`ci.yml`): every run on GitHub has failed in one job or
   the other, see the 2026-12-15 section. The Pages workflow has deployed (last on 2026-10-18).
-- The SwiftUI app's windows, menus and dialogs, other than by hand; no notarised or universal
-  Mac binary exists.
+- The SwiftUI app's windows, menus and dialogs: no automated test drives them, and no dated,
+  systematic check by hand is recorded here. No notarised, universal or Intel binary exists.
+- Opening the zipped app on a second Mac (the Gatekeeper steps in the README).
+- Staging the Mac app with the toolchain's default build system, which is what
+  `./script/build_and_run.sh` uses outside the sandbox (see the 2026-12-15 section).
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 
@@ -212,7 +215,7 @@ the inventory snapshot, so their unavailable result is not a clean scan.
 Scope: an audit of the whole repository in ten read-only slices (TypeScript engine against
 ENGINE.md, Swift/TypeScript parity, schema and validators, web state, web presentation, Mac
 lifecycle, Mac views, tests, build and CI, documentation), the fixes for its findings on branch
-`audit/2026-12-15`, and four review passes over those fixes. Base: `ae8cf7e`.
+`audit/2026-12-15` (fast-forwarded into `main` the same day), and four review passes over those fixes. Base: `ae8cf7e`.
 
 ### State of the GitHub workflows before this work
 
@@ -277,3 +280,82 @@ the README table and in the CALCULATIONS.md walk-through. With its dates moved t
 - Screen readers: whether success notices on the website are announced.
 - A plan at the very limits of the validator (about 10 MiB) exports from the Mac slightly above
   the import limit of both apps.
+
+## Audit round 2 — 2026-12-15
+
+Scope: a second read of the whole repository in ten read-only slices cut differently from the
+first round (TypeScript engine against ENGINE.md, Swift/TypeScript parity, web state and
+security, web pages, Mac lifecycle, Mac views, web/Mac text and rule parity, build and CI, a second
+trace of the browser smoke test, documents against code), the fixes for its findings on branch
+`audit/2026-12-15-round2`, and two review passes over those fixes. Base: `1bd4f54`.
+
+### What it found
+
+No defect that loses data without a prompt, and no difference between the two engines. Three
+findings would have hurt the alpha:
+
+- **The browser smoke test could not pass.** Its cross-tab step opened a second page in the
+  private context that `browser.new_page()` creates, which Playwright refuses. The step was added
+  on 2026-12-11 and had never run, because the test stopped earlier (see the section above). The
+  test now creates its context explicitly. Since the Pages deploy runs this test first, the
+  deploy would have failed.
+- **A regression from round 1.** Round 1 made both validators reject C1 control characters and
+  the line and paragraph separators. A plan saved before that with such a character in a note
+  (a pasted line separator is enough) would have opened in recovery mode, with the example
+  household shown in place of the user's plan. Both apps now repair these characters when a plan
+  is read (ENGINE.md §9); the validators stay strict for editor input.
+- **The guided setup did not store the estimated ideal weight** when the user chose the
+  weight-loss estimate as the starting target (ENGINE.md D3), in either app. The ideal weight was
+  then re-derived from each new weight, and "ideal weight reached" could never be suggested.
+
+Also fixed: limits on the weekly rate compared exactly in floating point (the same −2 %/week was
+a referral from 3.06 kg and not from 5.1 kg); a save refused after a missed cross-tab change was
+dropped by the next change in the other tab; the wizard called a body condition score of 1 to 3
+"ideal"; a hidden muscle-condition answer could refer a young cat in the Mac wizard; invalid text
+in the Mac wizard's manual target removed the field it was typed in; File → Import and Export
+could be invoked beneath an open sheet; the window-close guard could lose the window's own
+delegate; body-condition texts, the name of the floor and the default-lifestyle description
+differed between the apps; form fields had borders below 3:1 contrast; several statements in the
+README, ALPHA.md and SCIENCE.md that did not match the engine.
+
+### Executed on the final state of the branch
+
+| Command | Result |
+| --- | --- |
+| `npm run check` | exit 0; 458 Node tests pass |
+| `swift test --disable-sandbox --build-system native` | exit 0; 139 tests, 0 failures |
+| `SWIFT_BUILD_FLAGS="--disable-sandbox --build-system native" CONFIGURATION=release ./script/build_and_run.sh --build-only` | exit 0; the staged app passes `codesign --verify --deep --strict` |
+| `python3 tests/test_source_archive.py` | OK, 2 tests |
+| `python3 -m py_compile tests/browser_smoke.py` | exit 0 |
+| `git diff --check` | exit 0 |
+
+### Not run
+
+- **`tests/browser_smoke.py`**, in any engine: no browser starts in the sandbox. The second trace
+  computed every asserted number with the built engine and found one step that must fail (fixed,
+  see above). Still not decidable by reading: whether WebKit on Linux supports
+  `input type="date"` (one assertion on `validity.rangeOverflow`), the horizontal-overflow checks at
+  390 px, the file chooser and the MathML rendering in WebKit and Firefox, and engine-specific
+  console errors.
+- **The Mac app itself.** The changes to the close guard, the File menu under a sheet, the
+  wizard and the button colour are covered by unit tests of their helper logic only.
+- **The workflows on GitHub**, and with them a build with the Swift 6.1 toolchain of the
+  `macos-15` runner: everything here was compiled with Swift 6.4.
+- **The toolchain's default build system** for staging the Mac app, as before.
+
+### Left open
+
+- Whether a number field in the Mac editors loses its error when it is scrolled far out of view.
+  The grouped form is believed not to create its rows lazily, in which case nothing happens; if
+  it does, the last valid value is kept and shown again, and Save is enabled. It needs one
+  observation in the running app.
+- A weigh-in that is removed leaves the body condition score it wrote in the profile (as
+  ENGINE.md §1 specifies); a first birthday in a 365-day year falls one day late (ENGINE.md §2
+  counts days). Both are specification choices, not defects.
+- The energy shares of a food are rounded one by one and can add up to 99 or 101 %. Decimal
+  places of grams and kcal differ between the two apps in three places. Keyboard focus falls to
+  the page after a row is removed on the website.
+- A plan at the validator's size limit exports slightly above the 10 MiB import limit; a
+  symlinked `plan.json` on the Mac gets no copy of an external change; whether Foundation and
+  JavaScript resolve duplicate JSON keys the same way.
+- Import-file errors and CSV headers are English only (ROADMAP.md).

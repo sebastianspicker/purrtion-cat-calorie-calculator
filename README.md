@@ -45,21 +45,23 @@ flowchart LR
 - **Weight log.** Record weigh-ins, see the weekly trend, and get an adjustment suggestion when the trend is off track.
 - **Nutrient checks.** Protein per 1,000 kcal and carbohydrate share are checked against the cat's life stage and health notes, where the foods have an analysis.
 - **Guided setup.** Professor Purr, the in-app guide, walks you through adding a cat step by step.
-- **English and German.** The interface and all messages are available in both languages.
+- **English and German.** The interface and the engine's messages are available in both languages. English only: the errors for a malformed import file and the column headers of the CSV export.
 - **Local-first.** There is no account, backend or analytics. Your plan stays in your browser or in a file on your Mac. Export and import JSON; export CSV; print (website).
 
 ### Safety principle
 
-Purrtion never changes a cat's calorie target by itself. An estimate is a separately labelled suggestion. The target changes only when you choose "Use … kcal/day as target" or "Apply suggestion" and confirm, and a target set by a veterinarian is never presented as something to overwrite.
+Purrtion never changes a cat's calorie target by itself. An estimate is a separately labelled suggestion. The target changes only when you choose "Use … kcal/day as target" or "Apply suggestion" and confirm, or when you pick the estimate as the starting target in the guided setup. A target set by a veterinarian is replaced only after a second question that names it.
 
-Purrtion does not calculate for, and refers you to a veterinarian instead, when a cat is:
+Purrtion shows no energy estimate, and refers you to a veterinarian instead, when a cat is:
 
 - younger than 8 weeks;
 - at the end of life, hospitalised, not eating, showing clinical signs (for example vomiting or straining to urinate), or has hepatic lipidosis;
 - underweight (BCS 3 or lower) or has severe muscle loss;
 - changing weight quickly, or a kitten that is not growing;
 - a kitten that has reached its expected adult weight before 12 months;
-- on a weight-loss plan while eating a verified amount below the safe floor (60 % of ideal-weight resting energy requirement).
+- on a weight-loss plan while eating a verified amount below the app's floor (60 % of ideal-weight resting energy requirement; a planning limit, not an intake that is safe for every cat).
+
+The grams for a target you entered yourself are still shown for such a cat; the calories are not. Two more cases point to the veterinarian without stopping the estimate: a suggested 10 % reduction that would fall below the floor is replaced by a referral, and a target below the floor gets a warning.
 
 For chronic conditions (for example kidney disease or diabetes), pregnancy and lactation, Purrtion shows a reference value only and points to the veterinarian's plan.
 
@@ -75,7 +77,7 @@ The app starts with an example household of five cats, so you can see every feat
 | Tiger | stripes | 14-year-old with CKD, BCS 4 | reference only, 183.4 (155.9–229.3) | 210 set by veterinarian | fish in jelly | 280 g |
 | Pixel | bolt | 3.5 kg active intact young adult, raw-fed | 231.5 (196.8–266.2) | 231 owner | raw mix | 160 g |
 
-Use "Reset to the sample plan" on the Method page to return to this household at any time.
+Use "Reset to the sample plan" on the "How it works" page to return to this household at any time.
 
 ## Getting started
 
@@ -102,7 +104,7 @@ npm run preview    # serve that build locally
 2. In **Actions**, select **Deploy website to GitHub Pages**, choose **Run workflow** and select `main`. The workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) runs `npm run check` and the browser smoke test (Chromium and WebKit), and deploys `dist/web/` only if both pass. Pushes and pull requests do not deploy the site.
 3. The site is served at `https://<user>.github.io/<repository>/`. All URLs in the site are relative, so it works under that path prefix. The build adds `.nojekyll`.
 
-Browser data belongs to the site's origin. Changing the domain or repository name starts with an empty plan; export JSON first. Any other static host works too: deploy the whole `dist/web/` directory.
+Browser data belongs to the site's origin. Changing the domain or repository name starts again with the example household; export JSON first. Any other static host works too: deploy the whole `dist/web/` directory.
 
 ### Mac app
 
@@ -127,7 +129,7 @@ Without a Developer ID certificate the app can only be ad-hoc signed, so macOS b
    ditto -c -k --keepParent dist/Purrtion.app "Purrtion-$(uname -m).zip"
    ```
 
-   The build runs only on the architecture it was made on (`arm64` for Apple silicon, `x86_64` for Intel). Build on each kind of Mac your testers use, and name the zip after it.
+   The build runs only on the architecture it was made on, and `uname -m` names the zip after the Mac that built it (`arm64` for Apple silicon). No Intel build has been made or tried; the alpha is for Apple silicon Macs.
 2. The tester unzips the file, moves `Purrtion.app` to Applications and opens it. macOS 15 and later says that Apple could not verify the app is free of malware; choose **Done**. (Control-clicking and choosing **Open** no longer bypasses this on macOS 15. On macOS 14 the message says the developer cannot be verified; the next step works there too.)
 3. The tester opens **System Settings → Privacy & Security**, scrolls to **Security**, chooses **Open Anyway** next to the message about Purrtion, and confirms with their password. From then on the app opens normally.
 
@@ -135,7 +137,7 @@ Without a Developer ID certificate the app can only be ad-hoc signed, so macOS b
 
 Settings (⌘,) shows the version and build the tester is running, and **Help → Report a Problem…** opens the issue tracker.
 
-The app is built, staged and signature-checked by the script and by CI. Its windows, menus and dialogs are checked by hand only; no automated test drives the GUI. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
+The app is built, staged and signature-checked by the script and by CI. No automated test drives its windows, menus and dialogs, and they have not been checked systematically by hand yet. See [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Repository layout
 
@@ -191,7 +193,7 @@ Options: `--engine webkit` or `--engine firefox` runs the same steps in Safari's
 
 ## Data and privacy
 
-The website stores the plan in your browser (`localStorage`, key `purrtion.plan.v2`), the language choice in `purrtion.locale` and the light/dark choice in `purrtion.theme`. The Mac app stores `~/Library/Application Support/Purrtion/plan.json` and its language choice in its preferences. When an import or reset replaces a saved plan, the replaced text is kept: on the website in `purrtion.plan.v2.previous` (or `purrtion.plan.v2.recovery` for unreadable data), exportable from the Method page; on the Mac as `plan-backup-*.json` next to `plan.json` (the five newest; `plan-recovery-*.json` for unreadable data is never removed). Neither is encrypted by the app. Keep exported backups; clearing site data or using private browsing can remove the browser copy.
+The website stores the plan in your browser (`localStorage`, key `purrtion.plan.v2`), the language choice in `purrtion.locale` and the light/dark choice in `purrtion.theme`. The Mac app stores `~/Library/Application Support/Purrtion/plan.json` and its language choice in its preferences. When an import or reset replaces a saved plan, the replaced text is kept: on the website in `purrtion.plan.v2.previous` (or `purrtion.plan.v2.recovery` for unreadable data), exportable from the "How it works" page; on the Mac as `plan-backup-*.json` next to `plan.json` (the five newest; `plan-recovery-*.json` for unreadable data is never removed). Neither is encrypted by the app. Keep exported backups; clearing site data or using private browsing can remove the browser copy.
 
 The website has no analytics, no cookies, no remote fonts or scripts and no API. GitHub Pages, like any host, logs requests. The website and the Mac app do not synchronise with each other: export JSON from one and import it in the other. See [SECURITY.md](SECURITY.md).
 
