@@ -9,6 +9,11 @@ import unittest
 import zipfile
 
 
+def clean_env(**extra):
+    """The caller's environment without git's own variables, so a GIT_DIR exported in the shell cannot point these commands at a real repository."""
+    return {**{key: value for key, value in os.environ.items() if not key.startswith("GIT_")}, **extra}
+
+
 class SourceArchiveTests(unittest.TestCase):
     def test_private_notes_stay_local_and_public_source_still_ships(self):
         repository = pathlib.Path(__file__).resolve().parents[1]
@@ -38,7 +43,7 @@ class SourceArchiveTests(unittest.TestCase):
             (root / "linked.txt").symlink_to(outside)
             output = pathlib.Path(directory) / "source.zip"
             subprocess.run([sys.executable, str(root / "script/package_source.py"), str(output)],
-                           check=True, capture_output=True, text=True)
+                           check=True, capture_output=True, text=True, env=clean_env())
             with zipfile.ZipFile(output) as archive:
                 names = set(archive.namelist())
             prefix = "purrtion/"
@@ -61,11 +66,11 @@ class SourceArchiveTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("Synthetic source-export fixture\n")
             git = ["git", "-C", str(root)]
-            subprocess.run([*git, "init", "--quiet"], check=True, capture_output=True, text=True)
-            subprocess.run([*git, "add", "--", *tracked], check=True, capture_output=True, text=True)
+            subprocess.run([*git, "init", "--quiet"], check=True, capture_output=True, text=True, env=clean_env())
+            subprocess.run([*git, "add", "--", *tracked], check=True, capture_output=True, text=True, env=clean_env())
             output = pathlib.Path(directory) / "source.zip"
             subprocess.run([sys.executable, str(root / "script/package_source.py"), str(output)],
-                           check=True, capture_output=True, text=True)
+                           check=True, capture_output=True, text=True, env=clean_env())
             with zipfile.ZipFile(output) as archive:
                 names = set(archive.namelist())
             self.assertEqual(names, {"purrtion/" + name for name in tracked})
@@ -80,7 +85,7 @@ class SourceArchiveTests(unittest.TestCase):
             tracked = ["README.md", "script/package_source.py"]
             for name in ["Luna.json", "README.md"]:
                 (root / name).write_text("Synthetic source-export fixture\n")
-            env = {**os.environ, "GIT_DIR": str(pathlib.Path(directory) / "elsewhere.git"), "GIT_WORK_TREE": str(root)}
+            env = clean_env(GIT_DIR=str(pathlib.Path(directory) / "elsewhere.git"), GIT_WORK_TREE=str(root))
             subprocess.run(["git", "init", "--quiet"], check=True, capture_output=True, text=True, env=env, cwd=root)
             subprocess.run(["git", "add", "--", *tracked], check=True, capture_output=True, text=True, env=env, cwd=root)
             self.assertFalse((root / ".git").exists())
@@ -90,6 +95,26 @@ class SourceArchiveTests(unittest.TestCase):
             with zipfile.ZipFile(output) as archive:
                 names = set(archive.namelist())
             self.assertEqual(names, {"purrtion/" + name for name in tracked})
+
+
+    def test_a_folder_inside_another_work_tree_is_refused(self):
+        # A copy of the source with no repository of its own, inside some other repository: git answers for the outer one, where
+        # these files are untracked. Packaging everything would ship private files; packaging the outer list would ship nothing.
+        repository = pathlib.Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            outer = pathlib.Path(directory) / "outer"
+            root = outer / "nested" / "fixture"
+            (root / "script").mkdir(parents=True)
+            shutil.copyfile(repository / "script/package_source.py", root / "script/package_source.py")
+            for name in ["Luna.json", "README.md"]:
+                (root / name).write_text("Synthetic source-export fixture\n")
+            subprocess.run(["git", "-C", str(outer), "init", "--quiet"], check=True, capture_output=True, text=True, env=clean_env())
+            output = pathlib.Path(directory) / "source.zip"
+            run = subprocess.run([sys.executable, str(root / "script/package_source.py"), str(output)],
+                                 capture_output=True, text=True, env=clean_env())
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("inside another git work tree", run.stderr)
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

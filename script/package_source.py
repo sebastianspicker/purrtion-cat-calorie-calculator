@@ -33,14 +33,16 @@ def tracked_files() -> set[str] | None:
     """The files git tracks, or None when this is not a checkout (an unpacked source archive): then every file is a candidate."""
     # Git is asked, not the folder: a work tree whose repository lies elsewhere (GIT_DIR) has no `.git` entry and is a checkout all the same.
     try:
-        top = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"], capture_output=True, check=True).stdout
-        checkout = Path(os.fsdecode(top.rstrip(b"\r\n"))).resolve() == ROOT.resolve()
+        # Where this folder lies inside the work tree git finds for it: empty at its top.
+        prefix = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--show-prefix"], capture_output=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
-        checkout = False
-    if not checkout:
         # A folder with a `.git` entry that git cannot read is refused: packaging every file there is what this function prevents.
         if (ROOT / ".git").exists(): raise SystemExit("Cannot ask git which files are tracked.")
         return None
+    if prefix:
+        # Inside another repository's work tree, with no repository of its own that git can see: which files are private cannot be
+        # told, so nothing is packaged. (A work tree whose repository lies elsewhere needs GIT_DIR and GIT_WORK_TREE set.)
+        raise SystemExit(f"This folder lies inside another git work tree ({os.fsdecode(prefix)}); cannot tell which files are tracked.")
     try:
         listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:
