@@ -5,7 +5,8 @@ extension Cat {
     /// With `asOf`, entries dated after it (an imported typo) do not count, as in the engine.
     public mutating func addWeighIn(id: String, date: String, weightKg weight: Double, bcs: Int?, asOf: String? = nil) {
         weightLog.removeAll { $0.date == date }
-        let isNewest = weightLog.allSatisfy { e in e.date <= date || asOf.map { e.date > $0 } == true }
+        // The new entry itself only counts when it is not dated after asOf.
+        let isNewest = asOf.map({ date <= $0 }) != false && weightLog.allSatisfy { e in e.date <= date || asOf.map { e.date > $0 } == true }
         weightLog.append(WeightEntry(id: id, date: date, weightKg: weight, bcs: bcs))
         if isNewest {
             weightKg = weight

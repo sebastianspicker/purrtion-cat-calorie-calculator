@@ -1,4 +1,4 @@
-import { parsePlanJSON, planToJSON, planToCSV, todayLocalISO, roundToEditorPrecision, MAX_IMPORT_BYTES, energyModel } from '../../../packages/core/src/index.js';
+import { parsePlanJSON, planFileText, planToJSON, planToCSV, todayLocalISO, roundToEditorPrecision, MAX_IMPORT_BYTES, energyModel } from '../../../packages/core/src/index.js';
 import { h, button, full, download, errorText, notice, type NoticeKind } from './dom.js';
 import { PlanStore } from './store.js';
 import { t, initLocale, setLocale, getLocale, type UiKey } from './i18n.js';
@@ -30,7 +30,7 @@ async function boot(): Promise<void> {
   const root = document.querySelector<HTMLElement>('#app')!;
   const response = await fetch(new URL('../../../shared/default-plan.json', import.meta.url));
   if (!response.ok) throw new Error(t('boot.sampleMissing'));
-  const store = new PlanStore(parsePlanJSON(await response.text()));
+  const store = new PlanStore(parsePlanJSON(await response.text()), todayLocalISO);
   let page: Page = { kind: 'household' };
   let flash: { text: string; kind: NoticeKind } | null = null;
   let hatOn = false; const brandClicks: number[] = [];
@@ -46,7 +46,7 @@ async function boot(): Promise<void> {
       const file = input.files?.[0]; if (!file) return;
       try {
         if (file.size > MAX_IMPORT_BYTES) throw new Error(t('import.tooLarge'));
-        const next = roundToEditorPrecision(parsePlanJSON(await file.text()));
+        const next = roundToEditorPrecision(parsePlanJSON(planFileText(await file.arrayBuffer())));
         if (!confirm(t('import.confirm', { name: next.name, count: String(next.cats.length) }))) return;
         if (store.commit(next, true)) ctx.notify(t('import.done', { name: next.name }), 'success');
         page = { kind: 'household' }; render();

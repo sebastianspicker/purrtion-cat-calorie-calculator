@@ -1,4 +1,4 @@
-import { calculatePlan, staleTrendDate, defaultProfile, catIcons, todayLocalISO, daysBetween, birthDateFromAge, energyModel, addWeighIn, removeWeighIn, byDateThenId, chronicMedicalFlags, acuteMedicalFlags, medicalFlags,
+import { calculatePlan, staleTrendDate, defaultProfile, reproductionRelevant, catIcons, todayLocalISO, daysBetween, birthDateFromAge, energyModel, addWeighIn, removeWeighIn, byDateThenId, chronicMedicalFlags, acuteMedicalFlags, medicalFlags,
   type Cat, type CatResult, type Goal, type TargetSource, type Meal, type WeightEntry, type Profile, type MedicalFlag,
   type CatIcon, type Sex, type Neutered, type Lifestyle, type MuscleCondition, type ReproductionStatus, type Stage, type IdealWeightSource } from '../../../../packages/core/src/index.js';
 import { h, removeButton, fill, button, field, selectField, radioGroup, checkbox, formNumber, optionalNumber, wholeKcal, formText, newId, markDirty, errorText,
@@ -55,8 +55,8 @@ const mcsChoices = (): [string, string][] => [['', t('mcs.none')], ['normal', t(
 const reproChoices = (): [ReproductionStatus, string][] => [['none', t('repro.none')], ['gestation', t('repro.gestation')], ['lactation', t('repro.lactation')]];
 const integerChoices = (max: number, empty: string): [string, string][] => [['', empty], ...Array.from({ length: max }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])];
 
-/** Pregnancy and lactation apply only to a cat that is not male and not neutered (the wizard uses the same rule). */
-export const reproductionRelevant = (sex: string, neutered: string): boolean => sex !== 'male' && neutered !== 'yes';
+/** Pregnancy and lactation apply only to a cat that is not male and not neutered (the wizard and the load normaliser use the same rule). */
+export { reproductionRelevant };
 export function catPage(ctx: AppContext, id: string): HTMLElement {
   const cat = ctx.store.plan.cats.find(c => c.id === id)!;
   // Re-read at each update: a page left open past midnight must not compute for yesterday.

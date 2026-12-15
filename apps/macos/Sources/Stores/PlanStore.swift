@@ -47,7 +47,7 @@ final class PlanStore {
     init() {
         // A bad bundled seed is a developer/build error; it is covered by unit tests.
         let sample: Plan
-        do { sample = try PlanCodec.sample() }
+        do { sample = try PlanCodec.sample(asOf: Dates.todayLocal()) }
         catch { preconditionFailure("Invalid bundled sample: \(error.localizedDescription)") }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         files = PlanFileStore(directory: support.appendingPathComponent("Purrtion", isDirectory: true), sample: sample)
@@ -68,7 +68,7 @@ final class PlanStore {
         try files.replace(candidate)
         loadToken += 1
     }
-    func reset() throws { try replace(PlanCodec.sample()) }
+    func reset() throws { try replace(PlanCodec.sample(asOf: asOf)) }
 
     func prepareExport(_ kind: ExportKind) {
         do {

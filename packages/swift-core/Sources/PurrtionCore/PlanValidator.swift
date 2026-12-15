@@ -21,11 +21,12 @@ public enum PlanValidator {
         default: return false
         }
     }
-    /// Control characters and bidirectional overrides are rejected; the multi-line note may keep tab and line feed.
+    /// Control characters (C0 and C1), the line and paragraph separators and bidirectional overrides are rejected;
+    /// the multi-line note may keep tab and line feed. TypeScript: `FORBIDDEN_SINGLE_LINE`.
     private static func isForbidden(_ s: Unicode.Scalar, multiline: Bool) -> Bool {
         if multiline && (s.value == 0x09 || s.value == 0x0A) { return false }
         switch s.value {
-        case 0x00...0x1F, 0x7F, 0x202A...0x202E, 0x2066...0x2069: return true
+        case 0x00...0x1F, 0x7F...0x9F, 0x2028...0x202E, 0x2066...0x2069: return true
         default: return false
         }
     }

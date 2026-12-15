@@ -60,6 +60,12 @@ final class WeightLogTests: XCTestCase {
         c.removeWeighIn(id: "today", asOf: "2026-10-09")
         XCTAssertEqual(c.weightKg, 4.1, "the newest entry up to asOf becomes the current weight")
     }
+    func testAddingAFutureDatedEntryDoesNotSetTheCurrentWeight() throws {
+        var c = try cat()
+        c.addWeighIn(id: "a", date: "2026-10-01", weightKg: 4.2, bcs: 6)
+        c.addWeighIn(id: "future", date: "2027-01-01", weightKg: 9, bcs: 8, asOf: "2026-10-09")
+        XCTAssertEqual(c.weightKg, 4.2); XCTAssertEqual(c.profile.bcs, 6); XCTAssertEqual(c.weightLog.map(\.id), ["a", "future"])
+    }
     func testRemovingAFutureDatedEntryKeepsTheCurrentWeight() throws {
         var c = try cat()
         c.addWeighIn(id: "a", date: "2026-09-01", weightKg: 3.9, bcs: 4)

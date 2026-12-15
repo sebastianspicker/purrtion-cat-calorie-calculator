@@ -318,6 +318,43 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(try stops(cat({ $0.weightKg = 1.5; $0.weightLog = log(1.5, 1.5, 15) }, { $0.approxAgeYears = 0.3 })), [])
         XCTAssertEqual(try stops(cat({ $0.weightKg = 2; $0.weightLog = log(1.5, 2) }, { $0.approxAgeYears = 0.3 })), [])
     }
+    func testExactPercentageLimitsCountAtEveryWeight() throws {
+        func run(_ c: Cat) throws -> (stops: [ReferCode], suggestion: Suggestion?) {
+            let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+            let stops = try TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf))
+            return (stops, try TrendAnalysis.trend(c, asOf: asOf, estimate: estimate(c, stops), series: s).suggestion)
+        }
+        func maintain(_ a: Double, _ b: Double) -> Cat { cat({ $0.weightKg = b; $0.weightLog = entries([(-28, a), (0, b)]) }) }
+        // (5.7 − 6) / 6 × 100 is −4.9999999999999964 in floating point; (3.8 − 4) / 4 × 100 is −5.000000000000004.
+        XCTAssertGreaterThan(try TrendAnalysis.weightSeries(maintain(6, 5.7), asOf: asOf).change28dPercent!, -5)
+        let fivePercent: [(Double, Double)] = [(6, 5.7), (4, 3.8), (3, 2.85), (7, 6.65), (3, 3.15), (6, 6.3), (7, 7.35)]
+        for (a, b) in fivePercent { XCTAssertEqual(try run(maintain(a, b)).stops, [.rapidWeightChange], "\(a) → \(b)") }
+        XCTAssertEqual(try run(maintain(6, 5.71)).stops, [], "just under 5 % is no stop")
+        // Weight-loss plan: 8 % in 28 days stops the plan (D5); 7.5 → 6.9 computes as −7.999999999999995.
+        let eightPercent: [(Double, Double)] = [(7.5, 6.9), (5, 4.6)]
+        for (a, b) in eightPercent {
+            let c = cat({ $0.goal = .loss; $0.weightKg = b; $0.weightLog = self.entries([(-28, a), (0, b)]) }, { $0.bcs = 7 })
+            XCTAssertEqual(try run(c).stops, [.rapidWeightChange], "\(a) → \(b)")
+        }
+        // Maintenance: ±2 % asks for a change; 5 → 5.1 computes as 1.9999999999999927.
+        let gaining: [(Double, Double)] = [(5, 5.1), (2.5, 2.55)], losing: [(Double, Double)] = [(5, 4.9), (2.5, 2.45)]
+        for (a, b) in gaining { XCTAssertEqual(try run(maintain(a, b)).suggestion?.reason, .gaining, "\(a) → \(b)") }
+        for (a, b) in losing { XCTAssertEqual(try run(maintain(a, b)).suggestion?.reason, .losing, "\(a) → \(b)") }
+        XCTAssertEqual(try run(maintain(5, 5.09)).suggestion?.reason, .stable)
+    }
+    func testFlatSeriesHasARateOfExactlyZero() throws {
+        // The mean of 3.7, 3.7, 3.7 is 3.7000000000000006; a slope taken from that mean would be 7e-31, not 0.
+        let weights: [Double] = [3.7, 4.1, 2.9, 3.3], spans: [[Int]] = [[-21, -11, 0], [-21, -14, 0], [-28, -14, -7, 0]]
+        for weight in weights {
+            for days in spans {
+                let c = cat({ $0.goal = .gain; $0.targetKcal = 230; $0.weightKg = weight; $0.weightLog = self.entries(days.map { ($0, weight) }) }, { $0.bcs = 4 })
+                let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+                XCTAssertEqual(s.ratePercentPerWeek, 0, "\(weight) kg on days \(days)")
+                let e = try estimate(c, TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf)))
+                XCTAssertEqual(try TrendAnalysis.trend(c, asOf: asOf, estimate: e, series: s).suggestion?.reason, .notGaining)
+            }
+        }
+    }
     func testSuggestions() throws {
         func run(_ c: Cat) throws -> Trend {
             let s = try TrendAnalysis.weightSeries(c, asOf: asOf)

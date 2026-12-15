@@ -15,6 +15,9 @@ public enum StorageIssue: Equatable, Sendable {
 /// and an explicit replacement keeps a backup of the previous bytes.
 public final class PlanFileStore {
     public static let maximumBackups = 5
+    /// Size limit for the app's own `plan.json`. Above the import limit, because this app writes the same plan with more
+    /// bytes than the website does ("key" : value): the largest plan that can be imported must still be readable after a save.
+    public static let maximumStoredBytes = 16 * 1_048_576
     public private(set) var plan: Plan
     public private(set) var recoveryMode = false
     public private(set) var storageIssue: StorageIssue?
@@ -25,6 +28,9 @@ public final class PlanFileStore {
     public let storageURL: URL
     /// The file on disk is schema v1 and has not yet been copied to `plan-v1-backup.json`.
     private var needsV1Backup = false
+    /// The modification date of `plan.json` when this store last read or wrote it (nil: there was no file).
+    /// A different date at save time means something else wrote the file meanwhile: a restored backup, or a second copy of the app.
+    private var knownModificationDate: Date?
 
     /// Reads `plan.json` in `directory`. No file gives `sample`; an unreadable file enters recovery mode and keeps `sample` in memory.
     public init(directory: URL, sample: Plan) {
@@ -33,28 +39,37 @@ public final class PlanFileStore {
         plan = sample
         if FileManager.default.fileExists(atPath: storageURL.path) {
             needsV1Backup = Self.schemaVersion(at: storageURL) == 1
-            do { plan = try Self.readPlan(at: storageURL) }
+            knownModificationDate = modificationDateOnDisk()
+            do { plan = try Self.readPlan(at: storageURL, maximumBytes: Self.maximumStoredBytes) }
             catch { recoveryMode = true; storageIssue = .recovery }
         }
     }
+    /// The modification date of `plan.json`, or nil when there is no regular file there (nothing that could be backed up).
+    private func modificationDateOnDisk() -> Date? {
+        // A fresh URL: resource values are cached per URL instance.
+        let values = try? URL(fileURLWithPath: storageURL.path).resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+        return values?.isRegularFile == true ? values?.contentModificationDate : nil
+    }
 
-    public static func readPlan(at url: URL) throws -> Plan {
+    /// Reads a plan file. `maximumBytes` is the import limit unless the caller reads the app's own file.
+    public static func readPlan(at url: URL, maximumBytes: Int = PlanCodec.maximumImportBytes) throws -> Plan {
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size <= PlanCodec.maximumImportBytes else { throw PlanError("Maximum import size is 10 MiB") }
+        guard size <= maximumBytes else { throw PlanError("Maximum import size is \(maximumBytes / 1_048_576) MiB") }
         // Older or hand-edited files may hold more decimals than the fields accept; the result is validated again.
-        let plan = try PlanCodec.decode(Data(contentsOf: url)).roundedToEditorPrecision()
+        let plan = try PlanCodec.decode(Data(contentsOf: url), maximumBytes: maximumBytes).roundedToEditorPrecision()
         try PlanValidator.validate(plan)
         return plan
     }
     /// The `schemaVersion` of a JSON file, read independently of full decoding (also works for damaged plans).
     private static func schemaVersion(at url: URL) -> Int? {
         struct Header: Decodable { let schemaVersion: Int }
-        guard let data = try? Data(contentsOf: url), data.count <= PlanCodec.maximumImportBytes else { return nil }
+        guard let data = try? Data(contentsOf: url), data.count <= maximumStoredBytes else { return nil }
         return (try? JSONDecoder().decode(Header.self, from: data))?.schemaVersion
     }
 
     /// Validates and keeps `candidate`, then writes it unless in recovery mode. A failed write does not throw:
-    /// it sets `storageIssue`, and the plan stays in memory.
+    /// it sets `storageIssue`, and the plan stays in memory. If `plan.json` was changed by something else since this store
+    /// last read or wrote it, those bytes are first copied to `plan-backup-*-external.json`; if that copy fails, nothing is written.
     public func save(_ candidate: Plan) throws {
         try PlanValidator.validate(candidate)
         plan = candidate
@@ -66,7 +81,15 @@ public final class PlanFileStore {
                 catch { storageIssue = .v1BackupFailed(error.localizedDescription); return }
                 needsV1Backup = false
             }
+            // The file changed since this store last read or wrote it: keep those bytes before they are replaced.
+            if let onDisk = modificationDateOnDisk(), onDisk != knownModificationDate {
+                let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
+                let backup = directory.appendingPathComponent("plan-backup-\(stamp)-external.json")
+                try FileManager.default.copyItem(at: storageURL, to: backup)
+                pruneBackups(keeping: [backup])
+            }
             try PlanCodec.encode(plan).write(to: storageURL, options: .atomic)
+            knownModificationDate = modificationDateOnDisk()
             storageIssue = nil
         } catch {
             storageIssue = .saveFailed(error.localizedDescription)
@@ -90,6 +113,7 @@ public final class PlanFileStore {
             made.append(backup)
         }
         if !made.isEmpty { pruneBackups(keeping: made) }
+        knownModificationDate = modificationDateOnDisk() // the file as it is now has just been backed up
         recoveryMode = false; editedInRecovery = false
         if storageIssue == .recovery { storageIssue = nil }
         try save(candidate)

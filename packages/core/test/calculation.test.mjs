@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { calculatePlan, parsePlan, parsePlanJSON, roundToEditorPrecision, planToJSON, planToCSV, kcalPerGram, energyInUnit, rer, allocateRounded, PlanError } from '../../../dist/web/packages/core/src/index.js';
+import { calculatePlan, parsePlan, parsePlanJSON, roundToEditorPrecision, sampleAsOf, shiftPlanDates, isUntouchedSample, SAMPLE_AS_OF, daysBetween, planToJSON, planToCSV, kcalPerGram, energyInUnit, rer, allocateRounded, PlanError } from '../../../dist/web/packages/core/src/index.js';
 const seed = JSON.parse(readFileSync(new URL('../../../shared/default-plan.json', import.meta.url), 'utf8'));
 const v1Vectors = JSON.parse(readFileSync(new URL('./fixtures/golden-cases-v1.json', import.meta.url), 'utf8'));
 const asOf = '2026-10-09', opts = { asOf };
@@ -112,6 +112,42 @@ test('roundToEditorPrecision rounds values to what the editors accept (same as S
   assert.ok(!Object.is(rc.extraKcal, -0) && planToJSON(r).includes('"extraKcal": 0,'));
   assert.deepEqual(roundToEditorPrecision(r), r, 'idempotent');
   assert.equal(parsePlan(p).cats[0].weightKg, 4.12345, 'the engine itself keeps exact values');
+});
+test('the example household looks the same on any day once its dates are moved to that day (same as Swift)', () => {
+  const sample = parsePlan(clone());
+  assert.deepEqual(sampleAsOf(sample, SAMPLE_AS_OF), sample);
+  const reference = calculatePlan(sample, { asOf: SAMPLE_AS_OF });
+  for (const today of ['2026-12-15', '2027-02-28', '2028-02-29', '2031-06-09', '2026-01-01']) {
+    const moved = sampleAsOf(sample, today);
+    assert.deepEqual(parsePlan(moved), moved, 'still a valid plan');
+    assert.deepEqual(calculatePlan(moved, { asOf: today }), reference, today);
+    assert.equal(moved.cats[1].weightLog.at(-1).date, today, 'the last weigh-in is from today');
+    assert.ok(isUntouchedSample(moved, sample));
+    assert.deepEqual(shiftPlanDates(moved, daysBetween(today, SAMPLE_AS_OF)), sample, 'moving back restores the file');
+  }
+  // Left alone, the file's household goes stale: that is what the shift prevents.
+  assert.notDeepEqual(calculatePlan(sample, { asOf: '2026-12-15' }), reference);
+  const renamed = sampleAsOf(sample, '2026-12-15'); renamed.cats[0].name = 'Mine';
+  assert.ok(!isUntouchedSample(renamed, sample));
+  const reweighed = sampleAsOf(sample, '2026-12-15'); reweighed.cats[1].weightLog[0].date = '2026-11-01';
+  assert.ok(!isUntouchedSample(reweighed, sample));
+});
+test('roundToEditorPrecision keeps reproduction data only where the editors show it (same as Swift)', () => {
+  const queen = { status: 'gestation', litterSize: 4, lactationWeek: 3, preBreedingWeightKg: 4.0004 };
+  const load = (sex, neutered, reproduction = queen) => {
+    const p = clone(); Object.assign(p.cats[0].profile, { sex, neutered, reproduction: { ...reproduction } });
+    return roundToEditorPrecision(parsePlan(p)).cats[0].profile.reproduction;
+  };
+  const none = { status: 'none', litterSize: null, lactationWeek: null, preBreedingWeightKg: null };
+  // A file can say this; the editors hide the field for these cats, and the engine would calculate for a queen.
+  assert.deepEqual(load('male', 'no'), none); assert.deepEqual(load('male', 'unknown'), none);
+  assert.deepEqual(load('female', 'yes'), none); assert.deepEqual(load('unknown', 'yes'), none);
+  // Where it applies, only the fields of the status stay.
+  assert.deepEqual(load('female', 'no'), { status: 'gestation', litterSize: null, lactationWeek: null, preBreedingWeightKg: 4 });
+  assert.deepEqual(load('unknown', 'unknown', { ...queen, status: 'lactation' }), { status: 'lactation', litterSize: 4, lactationWeek: 3, preBreedingWeightKg: null });
+  const p = clone(); Object.assign(p.cats[0].profile, { sex: 'male', neutered: 'yes', reproduction: { ...queen } });
+  assert.equal(calculatePlan(parsePlan(p), { asOf: '2026-10-09' }).cats[0].estimate.stage, 'gestation', 'the engine alone takes the file at its word');
+  assert.equal(calculatePlan(roundToEditorPrecision(parsePlan(p)), { asOf: '2026-10-09' }).cats[0].estimate.stage, 'adult');
 });
 test('roundToEditorPrecision also rounds shares (still 100 %) and analysis percentages, unless the result would be invalid (same as Swift)', () => {
   const p = clone();

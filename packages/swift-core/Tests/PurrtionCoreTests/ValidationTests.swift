@@ -254,6 +254,10 @@ final class ValidationTests: XCTestCase {
         rejects(["cats", 0, "name"], "Lu\nna", "newline in name")
         rejects(["cats", 0, "name"], "Lu\u{7F}na", "DEL in name")
         rejects(["cats", 0, "name"], "Lu\u{0}na", "NUL in name")
+        rejects(["cats", 0, "name"], "Lu\u{85}na", "NEL (a C1 control) in name")
+        rejects(["cats", 0, "name"], "Lu\u{9B}na", "CSI (a C1 control) in name")
+        rejects(["cats", 0, "name"], "Lu\u{2028}na", "line separator in name")
+        rejects(["foods", 0, "note"], "a\u{2029}b", "paragraph separator in note")
         rejects(["cats", 0, "meals", 0, "label"], "A\tB", "tab in label")
         rejects(["activities", 0, "label"], "A\u{202A}B", "bidi embedding in activity label")
         rejects(["foods", 0, "note"], "a\rb", "CR in note")
@@ -295,5 +299,24 @@ final class ValidationTests: XCTestCase {
         XCTAssertEqual(p.savedReproduction, Reproduction())
         p.neutered = .unknown; p.sex = .male
         XCTAssertEqual(p.savedReproduction, Reproduction())
+    }
+    func testLoadingDropsReproductionDataTheEditorsWouldHide() throws {
+        func load(_ sex: Sex, _ neutered: Neutered, _ status: ReproductionStatus = .gestation) throws -> Plan {
+            var plan = try PlanCodec.sample()
+            plan.cats[0].profile.sex = sex; plan.cats[0].profile.neutered = neutered
+            plan.cats[0].profile.reproduction = Reproduction(status: status, litterSize: 4, lactationWeek: 3, preBreedingWeightKg: 4.0004)
+            return plan
+        }
+        // A file can say this; the editors hide the field for these cats, and the engine would calculate for a queen.
+        let hidden: [(Sex, Neutered)] = [(.male, .no), (.male, .unknown), (.female, .yes), (.unknown, .yes)]
+        for (sex, neutered) in hidden {
+            XCTAssertEqual(try load(sex, neutered).roundedToEditorPrecision().cats[0].profile.reproduction, Reproduction(), "\(sex) \(neutered)")
+        }
+        XCTAssertEqual(try load(.female, .no).roundedToEditorPrecision().cats[0].profile.reproduction, Reproduction(status: .gestation, preBreedingWeightKg: 4))
+        XCTAssertEqual(try load(.unknown, .unknown, .lactation).roundedToEditorPrecision().cats[0].profile.reproduction,
+                       Reproduction(status: .lactation, litterSize: 4, lactationWeek: 3))
+        let file = try load(.male, .yes)
+        XCTAssertEqual(try CalorieCalculator.calculate(file, asOf: "2026-10-09").cats[0].estimate.stage, .gestation, "the engine alone takes the file at its word")
+        XCTAssertEqual(try CalorieCalculator.calculate(file.roundedToEditorPrecision(), asOf: "2026-10-09").cats[0].estimate.stage, .adult)
     }
 }

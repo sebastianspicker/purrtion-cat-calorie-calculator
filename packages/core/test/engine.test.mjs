@@ -209,6 +209,36 @@ test('trend: least-squares rate, 28-day window and change', () => {
   const short = weightSeries(cat({ weightLog: [{ id: 'a', date: day(-6), weightKg: 4, bcs: null }, { id: 'b', date: day(0), weightKg: 4.1, bcs: null }] }), asOf);
   assert.equal(short.ratePercentPerWeek, null); assert.equal(short.change28dPercent, null);
 });
+test('trend: a change of exactly 2, 5 or 8 % counts at every weight, whatever the division rounds to', () => {
+  const log = (a, b) => [{ id: 'a', date: day(-28), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
+  const run = c => {
+    const series = weightSeries(c, asOf), stops = trendStops(c, series, stageOf(c, asOf));
+    return { stops, suggestion: trendFor(c, asOf, estimateEnergy(c, asOf, stops), series).suggestion };
+  };
+  // (5.7 − 6) / 6 × 100 is −4.9999999999999964 in floating point; (3.8 − 4) / 4 × 100 is −5.000000000000004.
+  assert.ok(weightSeries(cat({ weightLog: log(6, 5.7) }), asOf).change28dPercent > -5);
+  for (const [a, b] of [[6, 5.7], [4, 3.8], [3, 2.85], [7, 6.65], [3, 3.15], [6, 6.3], [7, 7.35]])
+    assert.deepEqual(run(cat({ weightKg: b, weightLog: log(a, b) })).stops, ['rapid-weight-change'], `${a} → ${b}`);
+  assert.deepEqual(run(cat({ weightKg: 5.71, weightLog: log(6, 5.71) })).stops, [], 'just under 5 % is no stop');
+  // Weight-loss plan: 8 % in 28 days stops the plan (D5); 7.5 → 6.9 computes as −7.999999999999995.
+  for (const [a, b] of [[7.5, 6.9], [5, 4.6]])
+    assert.deepEqual(run(cat({ goal: 'loss', weightKg: b, weightLog: log(a, b) }, { bcs: 7 })).stops, ['rapid-weight-change'], `${a} → ${b}`);
+  // Maintenance: ±2 % asks for a change; 5 → 5.1 computes as 1.9999999999999927.
+  for (const [a, b] of [[5, 5.1], [2.5, 2.55]])
+    assert.equal(run(cat({ weightKg: b, weightLog: log(a, b) })).suggestion.reason, 'gaining', `${a} → ${b}`);
+  for (const [a, b] of [[5, 4.9], [2.5, 2.45]])
+    assert.equal(run(cat({ weightKg: b, weightLog: log(a, b) })).suggestion.reason, 'losing', `${a} → ${b}`);
+  assert.equal(run(cat({ weightKg: 5.09, weightLog: log(5, 5.09) })).suggestion.reason, 'stable');
+});
+test('trend: a flat series has a rate of exactly 0, so a cat that should gain is told it is not gaining', () => {
+  // The mean of 3.7, 3.7, 3.7 is 3.7000000000000006; a slope taken from that mean would be 7e-31, not 0.
+  for (const weightKg of [3.7, 4.1, 2.9, 3.3]) for (const days of [[-21, -11, 0], [-21, -14, 0], [-28, -14, -7, 0]]) {
+    const c = cat({ goal: 'gain', targetKcal: 230, weightKg, weightLog: days.map((d, i) => ({ id: `w${i}`, date: day(d), weightKg, bcs: null })) }, { bcs: 4 });
+    const series = weightSeries(c, asOf);
+    assert.equal(series.ratePercentPerWeek, 0, `${weightKg} kg on days ${days}`);
+    assert.equal(trendFor(c, asOf, estimateEnergy(c, asOf, trendStops(c, series, stageOf(c, asOf))), series).suggestion.reason, 'not-gaining');
+  }
+});
 test('trend: stops for rapid change and a kitten that is not growing', () => {
   const log = (a, b, days = 21) => [{ id: 'a', date: day(-days), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
   const stops = c => trendStops(c, weightSeries(c, asOf), stageOf(c, asOf));

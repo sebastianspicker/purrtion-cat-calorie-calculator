@@ -204,6 +204,35 @@ test('browser store: reset to the sample, then an import, still keeps the real p
   store.commit(imported, true);
   assert.equal(JSON.parse(map.get(`${KEY}.previous`)).cats[0].name, 'My real cat');
 });
+test('browser store: importing the same file twice keeps the real plan in .previous', () => {
+  const real = structuredClone(sample); real.cats[0].name = 'My real cat';
+  const map = storage({ [KEY]: JSON.stringify(real) }); const store = new PlanStore(sample);
+  const file = structuredClone(sample); file.cats[0].name = 'Imported file';
+  store.commit(file, true); store.commit(structuredClone(file), true);
+  assert.equal(JSON.parse(map.get(`${KEY}.previous`)).cats[0].name, 'My real cat');
+});
+test('browser store: with a clock, the sample is dated relative to today on a first visit and on reset', () => {
+  const dates = plan => plan.cats.flatMap(c => [c.profile.birthDate, ...c.weightLog.map(e => e.date)]);
+  let today = '2026-10-09';
+  const map = storage(); const store = new PlanStore(sample, () => today);
+  assert.deepEqual(store.plan, sample, 'on the day the sample was written for, nothing moves');
+  today = '2026-12-15'; // 67 days later
+  assert.deepEqual(dates(new PlanStore(sample, () => today).plan), dates(sample).map(d => new Date(Date.parse(d) + 67 * 86400000).toISOString().slice(0, 10)));
+  assert.equal(map.size, 0, 'still nothing saved');
+  store.commit(store.sample, true); // "Reset to the sample plan"
+  assert.equal(JSON.parse(map.get(KEY)).cats[1].weightLog.at(-1).date, '2026-12-15', "the last weigh-in is today's");
+});
+test('browser store: a sample saved on an earlier day is still recognised as the untouched sample', () => {
+  let today = '2026-12-15';
+  const real = structuredClone(sample); real.cats[0].name = 'My real cat';
+  const map = storage({ [KEY]: JSON.stringify(real) });
+  new PlanStore(sample, () => today).commit(new PlanStore(sample, () => today).sample, true); // reset on 15 December
+  today = '2026-12-18';
+  const store = new PlanStore(sample, () => today); // three days later the sample has other dates than the saved one
+  const imported = structuredClone(sample); imported.cats[0].name = 'Imported';
+  store.commit(imported, true);
+  assert.equal(JSON.parse(map.get(`${KEY}.previous`)).cats[0].name, 'My real cat', 'the old sample did not push out the real plan');
+});
 test('browser store: another tab saving the sample ends recovery mode here too', () => {
   storage({ [KEY]: 'broken' }); const store = new PlanStore(sample);
   assert.equal(store.recoveryMode, true);

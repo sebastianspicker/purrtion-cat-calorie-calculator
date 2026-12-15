@@ -1,4 +1,4 @@
-import { parsePlan, parsePlanJSON, planToJSON, roundToEditorPrecision, type Plan } from '../../../packages/core/src/index.js';
+import { parsePlan, parsePlanJSON, planToJSON, roundToEditorPrecision, sampleAsOf, isUntouchedSample, type Plan } from '../../../packages/core/src/index.js';
 const KEY = 'purrtion.plan.v2';
 /** Read only as a fallback and migrated in memory; it is never written or deleted (ENGINE.md §9). */
 const LEGACY_KEY = 'purrtion.plan.v1';
@@ -8,7 +8,8 @@ type ExternalResult = 'ignored' | 'reloaded' | 'conflict' | 'unreadable';
 /** Local-only persistence. Invalid saved data is never silently overwritten. */
 export class PlanStore {
   plan: Plan;
-  readonly sample: Plan;
+  /** The example household as shipped (dates as of SAMPLE_AS_OF). */
+  private readonly shippedSample: Plan;
   /** A persistent condition the UI must show; translated by the UI (`store.<notice>`). */
   notice: StoreNotice = '';
   recoveryMode = false;
@@ -17,10 +18,13 @@ export class PlanStore {
   private damagedData: string | null = null;
   /** The stored text this tab last read or wrote. A different text at save time means another tab saved and this one missed the event. */
   private lastSeen: string | null = null;
-  constructor(sample: Plan) {
-    this.sample = parsePlan(sample); this.plan = parsePlan(sample);
+  /** `today` gives today's date; the example household is then dated relative to it (see `sampleAsOf`). Without it the shipped dates stay. */
+  constructor(sample: Plan, private readonly today?: () => string) {
+    this.shippedSample = parsePlan(sample); this.plan = this.sample;
     this.reload();
   }
+  /** The example household, for a first visit and for "Reset to the sample plan". */
+  get sample(): Plan { return this.today ? sampleAsOf(this.shippedSample, this.today()) : parsePlan(this.shippedSample); }
   /**
    * Re-reads the saved plan with the constructor's semantics: nothing saved gives the sample, unreadable data enters recovery mode,
    * unavailable storage leaves the in-memory plan as it is. Used when edits are discarded after a cross-tab conflict.
@@ -29,10 +33,14 @@ export class PlanStore {
     let saved: string | null;
     try { this.lastSeen = localStorage.getItem(KEY); saved = this.lastSeen ?? localStorage.getItem(LEGACY_KEY); }
     catch { this.notice = 'storage-unavailable'; return; }
-    this.plan = parsePlan(this.sample); this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false;
+    this.plan = this.sample; this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false;
     if (saved === null) return;
     try { this.plan = roundToEditorPrecision(parsePlanJSON(saved)); } // older saves may hold more decimals than the fields accept
     catch { this.damagedData = saved; this.recoveryMode = true; this.notice = 'saved-unreadable'; }
+  }
+  /** Whether stored text is the example household with nothing changed, whichever day it was loaded on. */
+  private isSample(stored: string): boolean {
+    try { return isUntouchedSample(parsePlanJSON(stored), this.shippedSample); } catch { return false; }
   }
   /** Validates and keeps the plan in memory; returns whether it was also persisted (false: recovery mode or a failed write, see `notice`). */
   commit(candidate: Plan, replaceDamaged = false): boolean {
@@ -47,13 +55,15 @@ export class PlanStore {
         if (result === 'conflict') this.notice = 'save-conflict';
         if (result !== 'ignored') return false;
       }
+      const text = planToJSON(next);
       // An explicit replace keeps what it replaces. Unreadable data and a readable plan use separate keys, so a later import never erases the only copy of damaged data.
       if (replaceDamaged) {
         const old = this.damagedData ?? localStorage.getItem(KEY);
-        // The untouched sample (e.g. right after a reset) is not worth keeping: it would push out the user's own plan.
-        if (old !== null && old !== planToJSON(this.sample)) localStorage.setItem(`${KEY}.${this.damagedData !== null ? 'recovery' : 'previous'}`, old);
+        // Not worth keeping, because it would push out the user's own plan: the untouched sample (e.g. right after a reset),
+        // and a plan identical to the new one (the same file imported twice).
+        if (old !== null && old !== text && !this.isSample(old)) localStorage.setItem(`${KEY}.${this.damagedData !== null ? 'recovery' : 'previous'}`, old);
       }
-      const text = planToJSON(next); localStorage.setItem(KEY, text); this.lastSeen = text;
+      localStorage.setItem(KEY, text); this.lastSeen = text;
       this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false;
       return true;
     } catch { this.notice = 'save-failed'; return false; }

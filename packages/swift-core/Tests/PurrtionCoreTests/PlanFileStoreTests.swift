@@ -31,6 +31,54 @@ final class PlanFileStoreTests: XCTestCase {
         try store.save(sample)
         XCTAssertEqual(try PlanFileStore.readPlan(at: plan), sample)
     }
+    func testSaveKeepsAFileThatSomethingElseWroteMeanwhile() throws {
+        let sample = try PlanCodec.sample()
+        let store = PlanFileStore(directory: directory, sample: sample)
+        var mine = sample; mine.name = "Mine"
+        try store.save(mine); try store.save(mine)
+        XCTAssertEqual(try files(), ["plan.json"], "the store's own writes are not backed up")
+        // A restored backup, or a second copy of the app, replaces the file while this store holds the old plan.
+        var theirs = sample; theirs.name = "Restored backup"
+        try PlanCodec.encode(theirs).write(to: plan, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 5)], ofItemAtPath: plan.path)
+        mine.name = "Mine, edited"
+        try store.save(mine)
+        XCTAssertNil(store.storageIssue)
+        XCTAssertEqual(try PlanFileStore.readPlan(at: plan).name, "Mine, edited")
+        let backups = try files().filter { $0.hasSuffix("-external.json") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertTrue(BackupFiles.isBackupName(backups[0]))
+        XCTAssertEqual(try PlanFileStore.readPlan(at: directory.appendingPathComponent(backups[0])).name, "Restored backup")
+        try store.save(mine)
+        XCTAssertEqual(try files().filter { $0.hasSuffix("-external.json") }.count, 1, "no second copy once the store has written again")
+    }
+    func testSaveKeepsAFileThatAppearedWhereThereWasNone() throws {
+        let sample = try PlanCodec.sample()
+        let store = PlanFileStore(directory: directory, sample: sample) // no file yet
+        var theirs = sample; theirs.name = "Second app copy"
+        try PlanCodec.encode(theirs).write(to: plan, options: .atomic)
+        try store.save(sample)
+        let backups = try files().filter { $0.hasSuffix("-external.json") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertEqual(try PlanFileStore.readPlan(at: directory.appendingPathComponent(backups[0])).name, "Second app copy")
+    }
+    func testReplaceBacksUpAnExternallyChangedFileOnlyOnce() throws {
+        let sample = try PlanCodec.sample()
+        let store = PlanFileStore(directory: directory, sample: sample)
+        try store.save(sample)
+        var theirs = sample; theirs.name = "Restored backup"
+        try PlanCodec.encode(theirs).write(to: plan, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 5)], ofItemAtPath: plan.path)
+        try store.replace(sample)
+        XCTAssertEqual(try files().filter { $0.hasPrefix("plan-backup-") }.count, 1, "replace's own backup is enough")
+    }
+    func testTheAppsOwnFileMayBeLargerThanAnImport() throws {
+        try PlanCodec.encode(PlanCodec.sample()).write(to: plan)
+        let size = try Data(contentsOf: plan).count
+        XCTAssertThrowsError(try PlanFileStore.readPlan(at: plan, maximumBytes: size - 1))
+        XCTAssertNoThrow(try PlanFileStore.readPlan(at: plan, maximumBytes: size))
+        XCTAssertGreaterThan(PlanFileStore.maximumStoredBytes, PlanCodec.maximumImportBytes)
+    }
     func testReadPlanRoundsValuesToWhatTheFieldsAccept() throws {
         var saved = try PlanCodec.sample(); saved.cats[0].extraKcal = 12.3456; saved.cats[0].weightKg = 4.12345
         try PlanCodec.encode(saved).write(to: plan)

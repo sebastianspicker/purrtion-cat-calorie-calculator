@@ -2,9 +2,11 @@ import Foundation
 
 public enum PlanCodec {
     public static let maximumImportBytes = 10 * 1_048_576
+    /// The day the example household (default-plan.json) was written for: its ages and weigh-ins are right on that date.
+    public static let sampleAsOf = "2026-10-09"
     /// Decodes a v1 or v2 document (v1 is migrated, ENGINE.md §9) and validates it.
-    public static func decode(_ data: Data) throws -> Plan {
-        guard data.count <= maximumImportBytes else { throw PlanError("file: maximum size is 10 MiB") }
+    public static func decode(_ data: Data, maximumBytes: Int = maximumImportBytes) throws -> Plan {
+        guard data.count <= maximumBytes else { throw PlanError("file: maximum size is \(maximumBytes / 1_048_576) MiB") }
         let plan: Plan
         do { plan = try JSONDecoder().decode(Plan.self, from: data) }
         catch let error as PlanError { throw error }
@@ -28,6 +30,13 @@ public enum PlanCodec {
         var data = try encoder.encode(plan); data.append(0x0A)
         return data
     }
+    /// The example household as it should look on `today`: its dates sit relative to `today` as the file's sit relative to
+    /// `sampleAsOf`, so the kitten is still four months old and the last weigh-in is from today. Without this the first thing
+    /// a new user sees is a stale-trend warning. Once saved, the plan ages like any other. TypeScript: `sampleAsOf`.
+    public static func sample(asOf today: String) throws -> Plan {
+        try sample().shiftingDates(by: Int(Dates.daysBetween(sampleAsOf, today)))
+    }
+    /// The example household exactly as shipped.
     public static func sample() throws -> Plan {
         #if os(macOS)
         let packagedURL = Bundle.main.resourceURL?.appendingPathComponent("Purrtion_PurrtionCore.bundle")
@@ -84,11 +93,24 @@ public enum PlanCodec {
 }
 
 extension Plan {
+    /// The plan with every birth, neutering and weigh-in date moved by `days`. TypeScript: `shiftPlanDates`.
+    public func shiftingDates(by days: Int) -> Plan {
+        func move(_ date: String) -> String { Dates.adding(days, to: date) ?? date } // a validated plan holds valid dates only
+        var plan = self
+        for c in plan.cats.indices {
+            plan.cats[c].profile.birthDate = plan.cats[c].profile.birthDate.map(move)
+            plan.cats[c].profile.neuteredDate = plan.cats[c].profile.neuteredDate.map(move)
+            for e in plan.cats[c].weightLog.indices { plan.cats[c].weightLog[e].date = move(plan.cats[c].weightLog[e].date) }
+        }
+        return plan
+    }
     /// Each value rounded (like JavaScript `toFixed`) to what the editors accept: weights 3 decimals, kcal, grams and percentages 2,
     /// food energy 4. Applied when a plan is loaded or imported (`PlanFileStore.readPlan`), so a file value such as 12.345 kcal cannot
     /// leave a field that is invalid until retyped; the engine itself calculates with exact values. TypeScript: `roundToEditorPrecision`.
     /// Activity shares are re-split in hundredths by largest remainder, so they still add up to 100 %. If rounding shares or
     /// analysis percentages would make the plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+    /// Reproduction data is reduced to what the editors save (`savedReproduction`): a file may mark a male or neutered cat as
+    /// pregnant, the editors hide that field for such a cat, and the engine would still calculate for a queen.
     public func roundedToEditorPrecision() -> Plan {
         func r(_ value: Double, _ digits: Int) -> Double { (Double(PlanCodec.fixed(value, digits)) ?? value) + 0 } // + 0: no -0 in the file
         func r(_ value: Double?, _ digits: Int) -> Double? { value.map { r($0, digits) } }
@@ -103,6 +125,7 @@ extension Plan {
             cat.profile.expectedAdultWeightKg = r(cat.profile.expectedAdultWeightKg, 3)
             cat.profile.verifiedIntakeKcal = r(cat.profile.verifiedIntakeKcal, 2)
             cat.profile.reproduction.preBreedingWeightKg = r(cat.profile.reproduction.preBreedingWeightKg, 3)
+            cat.profile.reproduction = cat.profile.savedReproduction
             plan.cats[c] = cat
         }
         var percentages = plan

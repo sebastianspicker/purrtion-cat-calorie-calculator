@@ -154,6 +154,23 @@ final class CalculatorTests: XCTestCase {
         plan.cats[1].profile.reproduction = Reproduction(status: .lactation, litterSize: 4, lactationWeek: 3, preBreedingWeightKg: 4.2)
         XCTAssertEqual(try PlanCodec.decode(PlanCodec.encode(plan)), plan)
     }
+    func testTheExampleHouseholdLooksTheSameOnAnyDayOnceItsDatesAreMoved() throws {
+        let sample = try PlanCodec.sample()
+        XCTAssertEqual(try PlanCodec.sample(asOf: PlanCodec.sampleAsOf), sample)
+        let reference = try CalorieCalculator.calculate(sample, asOf: PlanCodec.sampleAsOf)
+        for today in ["2026-12-15", "2027-02-28", "2028-02-29", "2031-06-09", "2026-01-01"] {
+            let moved = try PlanCodec.sample(asOf: today)
+            XCTAssertNoThrow(try PlanValidator.validate(moved), today)
+            XCTAssertEqual(try CalorieCalculator.calculate(moved, asOf: today), reference, today)
+            XCTAssertEqual(moved.cats[1].weightLog.last?.date, today, "the last weigh-in is from today")
+            XCTAssertEqual(moved.shiftingDates(by: Int(try Dates.daysBetween(today, PlanCodec.sampleAsOf))), sample, "moving back restores the file")
+        }
+        // Left alone, the file's household goes stale: that is what the shift prevents.
+        XCTAssertNotEqual(try CalorieCalculator.calculate(sample, asOf: "2026-12-15"), reference)
+        // Same dates as the TypeScript `addDays`.
+        XCTAssertEqual(Dates.adding(67, to: "2026-10-09"), "2026-12-15"); XCTAssertEqual(Dates.adding(-1, to: "2028-03-01"), "2028-02-29")
+        XCTAssertEqual(Dates.adding(0, to: "2026-10-09"), "2026-10-09"); XCTAssertNil(Dates.adding(1, to: "2026-02-30"))
+    }
     func testRoundedToEditorPrecisionMatchesTypeScript() throws {
         var plan = try PlanCodec.sample()
         plan.cats[0].weightKg = 4.12345; plan.cats[0].targetKcal = 189.9951; plan.cats[0].extraKcal = 0.0001; plan.cats[0].meals[0].grams = 85.126

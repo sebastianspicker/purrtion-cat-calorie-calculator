@@ -425,6 +425,12 @@ older than `nextWeighInDays`, `staleTrendDate` returns its date and both apps sh
 - Change $c_{28}$ (`change28dPercent`) needs at least 2 entries and a span ≥ 7 days:
   $$c_{28} = \frac{\text{latest} - \text{first in window}}{\text{first in window}} \times 100$$
 
+Limits on $c_{28}$ (the stops and the maintain rows below) are compared with a tolerance of
+$10^{-9}$ percentage points: weights of 6.0 and 5.7 kg differ by exactly 5 %, but the division
+gives 4.9999999999999964, and the same percentage must give the same result at every weight.
+For $r$ the weights are taken relative to the first entry in the window before the sums, so a
+flat series gives exactly $r = 0$.
+
 **Trend stops** (feed into `estimate.reasons`). `rapid-weight-change` is not evaluated for the
 stages kitten, gestation and lactation (weight changes there by design). A missing $r$ or
 $c_{28}$ never fires a condition.

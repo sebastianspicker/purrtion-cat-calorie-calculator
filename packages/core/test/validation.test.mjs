@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parsePlan, parsePlanJSON, migrateV1, defaultProfile, calculatePlan, planToJSON, MAX_IMPORT_BYTES, PlanError, energyModel } from '../../../dist/web/packages/core/src/index.js';
+import { parsePlan, parsePlanJSON, planFileText, migrateV1, defaultProfile, calculatePlan, planToJSON, MAX_IMPORT_BYTES, PlanError, energyModel } from '../../../dist/web/packages/core/src/index.js';
 const seed = JSON.parse(readFileSync(new URL('../../../shared/default-plan.json', import.meta.url), 'utf8'));
 const v1 = JSON.parse(readFileSync(new URL('./fixtures/golden-cases-v1.json', import.meta.url), 'utf8'))[0].plan;
 const clone = () => structuredClone(seed);
@@ -119,7 +119,7 @@ for (const [name, mutate] of [
 ]) test(`v2 rejects: ${name}`, () => { const p = clone(); mutate(p); assert.throws(() => parsePlan(p), PlanError); });
 
 // Control characters and bidirectional overrides/isolates in text (same rule as the Swift core).
-const forbiddenSingle = ['\u0000', '\u0009', '\u000A', '\u000D', '\u001F', '\u007F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069'];
+const forbiddenSingle = ['\u0000', '\u0009', '\u000A', '\u000D', '\u001F', '\u007F', '\u0080', '\u0085', '\u009B', '\u009F', '\u2028', '\u2029', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069'];
 const textFields = [
   ['plan name', (p, v) => { p.name = v; }], ['cat name', (p, v) => { p.cats[0].name = v; }], ['food name', (p, v) => { p.foods[0].name = v; }],
   ['meal label', (p, v) => { p.cats[0].meals[0].label = v; }], ['activity label', (p, v) => { p.activities[0].label = v; }],
@@ -138,9 +138,23 @@ test('v2 rejects forbidden characters in ids', () => {
 });
 test('v2 note: tab and line feed are allowed, other controls and bidi characters are not', () => {
   const p = clone(); p.foods[0].note = 'Line one\n\tindented line two'; assert.equal(parsePlan(p).foods[0].note, 'Line one\n\tindented line two');
-  for (const ch of ['\u0000', '\u0008', '\u000B', '\u000D', '\u001F', '\u007F', '\u202A', '\u202E', '\u2066', '\u2069']) {
+  for (const ch of ['\u0000', '\u0008', '\u000B', '\u000D', '\u001F', '\u007F', '\u0085', '\u2028', '\u2029', '\u202A', '\u202E', '\u2066', '\u2069']) {
     const q = clone(); q.foods[0].note = `a${ch}b`; assert.throws(() => parsePlan(q), /control or bidirectional/, ch.codePointAt(0).toString(16));
   }
+});
+test('v2 rejects half of a surrogate pair, which cannot be written as UTF-8 (the Mac app could not read the export)', () => {
+  for (const name of ['Lu\uD800na', 'Lu\uDC00na', '\uDE00\uD83D', 'Luna\uD83D']) {
+    const p = clone(); p.cats[0].name = name; assert.throws(() => parsePlan(p), /control or bidirectional/, JSON.stringify(name));
+  }
+  const q = clone(); q.foods[0].note = 'a\uD800'; assert.throws(() => parsePlan(q), /control or bidirectional/);
+  const ok = clone(); ok.cats[0].name = 'Luna \uD83D\uDE00'; assert.equal(parsePlan(ok).cats[0].name, 'Luna 😀');
+});
+test('an imported file must be UTF-8: another encoding is refused, not imported with replaced characters', () => {
+  const json = JSON.stringify({ ...clone(), name: 'Lunä' });
+  assert.equal(parsePlanJSON(planFileText(new TextEncoder().encode(json))).name, 'Lunä');
+  assert.equal(parsePlanJSON(planFileText(new TextEncoder().encode(`\uFEFF${json}`))).name, 'Lunä', 'a UTF-8 byte-order mark is fine');
+  assert.throws(() => planFileText(Buffer.from(json, 'latin1')), /file: not UTF-8 text/);
+  assert.throws(() => planFileText(Buffer.from(`\uFEFF${json}`, 'utf16le')), /file: not UTF-8 text/);
 });
 test('v2 accepts ordinary international text, including emoji and RTL letters', () => {
   const p = clone(); p.cats[0].name = 'Mieze ✨ 猫 قطة'; assert.equal(parsePlan(p).cats[0].name, 'Mieze ✨ 猫 قطة');

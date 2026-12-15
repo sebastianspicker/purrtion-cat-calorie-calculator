@@ -3,6 +3,11 @@ import { daysBetween } from './dates.js';
 import { effectiveBcs, isRecentlyNeutered, maintainStartKcal, weightEntriesAsOf } from './estimator.js';
 import { model } from './generated/model.js';
 const t = model.trend;
+/** Weights of 6.0 and 5.7 kg differ by exactly 5 %, but the division gives 4.9999999999999964. Limits on the 28-day change
+ * therefore allow for that rounding, so the same percentage gives the same result at every weight (ENGINE.md §6). */
+const CHANGE_TOLERANCE = 1e-9;
+const atLeast = (change: number, limit: number): boolean => change >= limit - CHANGE_TOLERANCE;
+const atMost = (change: number, limit: number): boolean => change <= limit + CHANGE_TOLERANCE;
 
 export interface WeightSeries {
   entries: WeightEntry[]; latest: WeightEntry | null;
@@ -16,12 +21,14 @@ export function weightSeries(cat: Cat, asOf: string): WeightSeries {
   const first = window[0]!, spanDays = daysBetween(first.date, latest.date);
   let ratePercentPerWeek: number | null = null, change28dPercent: number | null = null;
   if (window.length >= 2 && spanDays >= t.rateMinSpanDays) {
-    const xs = window.map(e => daysBetween(first.date, e.date)), ys = window.map(e => e.weightKg);
+    // Weights are taken relative to the first entry: a flat series then has a slope of exactly 0
+    // (the mean of 3.7, 3.7, 3.7 is 3.7000000000000006, which would leave a slope of 7e-31 and hide "not gaining").
+    const xs = window.map(e => daysBetween(first.date, e.date)), ys = window.map(e => e.weightKg - first.weightKg);
     const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
     const mx = mean(xs), my = mean(ys);
     let sxy = 0, sxx = 0;
     xs.forEach((x, i) => { sxy += (x - mx) * (ys[i]! - my); sxx += (x - mx) * (x - mx); });
-    ratePercentPerWeek = sxy / sxx * 7 / my * 100;
+    ratePercentPerWeek = sxy / sxx * 7 / (first.weightKg + my) * 100;
   }
   if (window.length >= 2 && spanDays >= t.changeMinSpanDays)
     change28dPercent = (latest.weightKg - first.weightKg) / first.weightKg * 100;
@@ -34,8 +41,8 @@ export function trendStops(cat: Cat, series: WeightSeries, stage: Stage | null):
   const growing = stage === 'kitten' || stage === 'gestation' || stage === 'lactation';
   // On a weight-loss plan, loss itself is intended; only a gain or a loss that is too fast stops the plan (D5).
   const rapid = cat.goal === 'loss'
-    ? (change !== null && (change >= t.rapidChangePercent || change <= t.lossRapidChangePercent)) || (rate !== null && rate < t.lossRapidRatePercent)
-    : (change !== null && Math.abs(change) >= t.rapidChangePercent) || (rate !== null && rate < t.rapidLossRatePercent);
+    ? (change !== null && (atLeast(change, t.rapidChangePercent) || atMost(change, t.lossRapidChangePercent))) || (rate !== null && rate < t.lossRapidRatePercent)
+    : (change !== null && atLeast(Math.abs(change), t.rapidChangePercent)) || (rate !== null && rate < t.rapidLossRatePercent);
   if (!growing && rapid) stops.push('rapid-weight-change');
   const latest = series.latest;
   if (stage === 'kitten' && latest) {
@@ -67,8 +74,8 @@ function suggest(cat: Cat, asOf: string, estimate: EnergyEstimate, series: Weigh
   }
   if (cat.goal === 'maintain') {
     const change = series.change28dPercent!;
-    if (change >= t.maintainChangePercent) return reduce('gaining');
-    if (change <= -t.maintainChangePercent) return { action: 'increase', reason: 'losing', suggestedKcal: increase };
+    if (atLeast(change, t.maintainChangePercent)) return reduce('gaining');
+    if (atMost(change, -t.maintainChangePercent)) return { action: 'increase', reason: 'losing', suggestedKcal: increase };
     return { action: 'none', reason: 'stable', suggestedKcal: null };
   }
   const bcs = effectiveBcs(cat, asOf);

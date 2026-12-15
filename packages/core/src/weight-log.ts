@@ -6,7 +6,8 @@ import { byDateThenId } from './estimator.js';
  * With `asOf`, entries dated after it (an imported typo) do not count, as in the engine. */
 export function addWeighIn(cat: Cat, entry: WeightEntry, asOf?: string): Cat {
   const others = cat.weightLog.filter(e => e.date !== entry.date);
-  const newest = others.every(e => e.date <= entry.date || (asOf !== undefined && e.date > asOf));
+  // The new entry itself only counts when it is not dated after asOf.
+  const newest = (asOf === undefined || entry.date <= asOf) && others.every(e => e.date <= entry.date || (asOf !== undefined && e.date > asOf));
   return { ...cat, weightLog: [...others, { ...entry }],
     weightKg: newest ? entry.weightKg : cat.weightKg,
     profile: newest && entry.bcs !== null ? { ...cat.profile, bcs: entry.bcs } : cat.profile };

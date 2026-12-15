@@ -15,6 +15,10 @@ function parseISODate(value: string): number {
 export function daysBetween(from: string, to: string): number {
   return (parseISODate(to) - parseISODate(from)) / MS_PER_DAY;
 }
+/** The date `days` after `date` (before it when `days` is negative). */
+export function addDays(date: string, days: number): string {
+  return new Date(parseISODate(date) + days * MS_PER_DAY).toISOString().slice(0, 10);
+}
 /** Today's date in the user's local time zone; the UI passes this as `asOf`. */
 export function todayLocalISO(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -24,5 +28,5 @@ export function todayLocalISO(now: Date = new Date()): string {
  * Days round up, so the age on `asOf` is never below the entered one (1 year must not become 365 days, which the engine reads as 11.99 months). */
 export function birthDateFromAge(years: number, asOf: string): string | null {
   if (!(years >= 0 && years <= 30)) return null; // the validator's approxAgeYears range; also rejects NaN
-  return new Date(parseISODate(asOf) - Math.ceil(years * model.units.daysPerYear) * MS_PER_DAY).toISOString().slice(0, 10);
+  return addDays(asOf, -Math.ceil(years * model.units.daysPerYear));
 }

@@ -19,14 +19,17 @@ function record(value: unknown, path: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PlanError(path, 'expected an object');
   return value as Record<string, unknown>;
 }
-/** Control characters (U+0000–U+001F, U+007F) and bidirectional overrides/isolates (U+202A–U+202E, U+2066–U+2069) can spoof or break displayed text. */
-const FORBIDDEN_SINGLE_LINE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/;
+/** Control characters (U+0000–U+001F, U+007F–U+009F), the line and paragraph separators (U+2028, U+2029) and bidirectional
+ * overrides/isolates (U+202A–U+202E, U+2066–U+2069) can spoof or break displayed text. Swift: `PlanValidator.isForbidden`. */
+const FORBIDDEN_SINGLE_LINE = /[\u0000-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069]/;
 /** Multi-line text may additionally contain tab (U+0009) and line feed (U+000A). */
-const FORBIDDEN_MULTI_LINE = /[\u0000-\u0008\u000B-\u001F\u007F\u202A-\u202E\u2066-\u2069]/;
+const FORBIDDEN_MULTI_LINE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028-\u202E\u2066-\u2069]/;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 function text(value: unknown, path: string, max = 120, allowEmpty = false, multiline = false): string {
   if (typeof value !== 'string' || (!allowEmpty && !value.trim()) || value.length > max)
     throw new PlanError(path, `expected ${allowEmpty ? '0' : '1'}–${max} characters`, 'length', { min: allowEmpty ? 0 : 1, max });
-  if ((multiline ? FORBIDDEN_MULTI_LINE : FORBIDDEN_SINGLE_LINE).test(value))
+  // A lone surrogate (half of a character) cannot be written as UTF-8: the Mac app could not read a file that contains one.
+  if ((multiline ? FORBIDDEN_MULTI_LINE : FORBIDDEN_SINGLE_LINE).test(value) || LONE_SURROGATE.test(value))
     throw new PlanError(path, 'must not contain control or bidirectional formatting characters', 'characters');
   return value;
 }
@@ -250,7 +253,23 @@ export function parsePlan(value: unknown): Plan {
   }
   return { schemaVersion: 2, name: text(o.name, 'name'), foods, cats, activities: acts };
 }
+/** Pregnancy and lactation apply only to a cat that is not male and not neutered. Swift: `Profile.reproductionRelevant`. */
+export const reproductionRelevant = (sex: string, neutered: string): boolean => sex !== 'male' && neutered !== 'yes';
+/** The reproduction data as the editors save it: status `none` when it does not apply, otherwise only the fields the status uses.
+ * Swift: `Profile.savedReproduction`. */
+export function savedReproduction(profile: Profile): Reproduction {
+  const { status, litterSize, lactationWeek, preBreedingWeightKg } = profile.reproduction;
+  if (!reproductionRelevant(profile.sex, profile.neutered)) return { status: 'none', litterSize: null, lactationWeek: null, preBreedingWeightKg: null };
+  return { status, litterSize: status === 'lactation' ? litterSize : null, lactationWeek: status === 'lactation' ? lactationWeek : null,
+    preBreedingWeightKg: status === 'gestation' ? preBreedingWeightKg : null };
+}
 export const MAX_IMPORT_BYTES = 10 * 1_048_576;
+/** The text of an imported file, which must be UTF-8. Decoded leniently, a file in another encoding (Latin-1 "Lunä") would be
+ * imported with silently replaced characters; the Mac app refuses such a file as well. */
+export function planFileText(bytes: ArrayBuffer | Uint8Array): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw new PlanError('file', 'not UTF-8 text'); }
+}
 export function parsePlanJSON(json: string): Plan {
   if (new TextEncoder().encode(json).byteLength > MAX_IMPORT_BYTES) throw new PlanError('file', 'maximum size is 10 MiB');
   let value: unknown;
@@ -263,6 +282,8 @@ export function parsePlanJSON(json: string): Plan {
  * field that is invalid until retyped; the engine itself calculates with exact values. Swift: `Plan.roundedToEditorPrecision`.
  * Activity shares are re-split in hundredths by largest remainder, so they still add up to 100 %. If rounding shares or
  * analysis percentages would make the plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+ * Reproduction data is reduced to what the editors save (`savedReproduction`): a file may mark a male or neutered cat as pregnant,
+ * the editors hide that field for such a cat, and the engine would still calculate for a queen.
  */
 export function roundToEditorPrecision(plan: Plan): Plan {
   const r = (value: number, decimals: number) => Number(value.toFixed(decimals)) + 0; // + 0: no -0 in the file
@@ -274,7 +295,8 @@ export function roundToEditorPrecision(plan: Plan): Plan {
       weightLog: c.weightLog.map(e => ({ ...e, weightKg: r(e.weightKg, 3) })),
       profile: { ...c.profile, approxAgeYears: n(c.profile.approxAgeYears, 2), idealWeightKg: n(c.profile.idealWeightKg, 3),
         expectedAdultWeightKg: n(c.profile.expectedAdultWeightKg, 3), verifiedIntakeKcal: n(c.profile.verifiedIntakeKcal, 2),
-        reproduction: { ...c.profile.reproduction, preBreedingWeightKg: n(c.profile.reproduction.preBreedingWeightKg, 3) } } })) };
+        reproduction: savedReproduction({ ...c.profile,
+          reproduction: { ...c.profile.reproduction, preBreedingWeightKg: n(c.profile.reproduction.preBreedingWeightKg, 3) } }) } })) };
   const sharesNeedRounding = plan.activities.some(a => r(a.sharePercent, 2) !== a.sharePercent);
   const hundredths = sharesNeedRounding ? allocateRounded(10_000, plan.activities) : null;
   const percentages: Plan = { ...rounded,
