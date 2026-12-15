@@ -2,7 +2,7 @@ import { calculatePlan, staleTrendDate, defaultProfile, reproductionRelevant, ca
   type Cat, type CatResult, type Goal, type TargetSource, type Meal, type WeightEntry, type Profile, type MedicalFlag,
   type CatIcon, type Sex, type Neutered, type Lifestyle, type MuscleCondition, type ReproductionStatus, type Stage, type IdealWeightSource } from '../../../../packages/core/src/index.js';
 import { h, removeButton, fill, button, field, selectField, radioGroup, checkbox, formNumber, optionalNumber, wholeKcal, formText, newId, markDirty, errorText,
-  notice, chip, refill, table, setValue, decimal, inputNumber, type Child } from '../dom.js';
+  notice, chip, refill, table, setValue, decimal, inputNumber, dateValue, type Child } from '../dom.js';
 import { t, msg, num, signed, dateText, type UiKey } from '../i18n.js';
 import { createEstimateView, idealWeightToStore } from '../estimate.js';
 import { weightChart } from '../chart.js';
@@ -86,7 +86,12 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const approxField = field(t('profile.approxAge'), 'cat-age-years', p.approxAgeYears ?? '', { numeric: true, maxDecimals: 2, required: false, unit: t('unit.years'), help: t('profile.approxAge.help') });
   const neuterDate = field(t('profile.neuteredDate'), 'cat-neutered-date', p.neuteredDate ?? '', { type: 'date', required: false, help: t('profile.neuteredDate.help') });
   // As the wizard and the Mac app: no date can lie in the future (the engine would ignore it). Refreshed by update(), so a page open past midnight accepts today.
-  const dateMax = () => { for (const box of [birthField, neuterDate, logDate]) box.querySelector('input')!.max = asOf; };
+  const dateMax = () => {
+    for (const box of [birthField, neuterDate, logDate]) box.querySelector('input')!.max = asOf;
+    // The weigh-in date starts as today and follows the calendar until the user sets it: a page left open overnight must not date
+    // the next weigh-in on the day the page was opened. Set without an event, so the form does not count as edited.
+    if (!logDateSet) logDate.querySelector('input')!.value = asOf;
+  };
   const adultWeight = field(t('weights.expectedAdult'), 'cat-adult-weight', p.expectedAdultWeightKg ?? '', { numeric: true, maxDecimals: 3, required: false, unit: 'kg', help: t('weights.expectedAdult.help') });
   const r = p.reproduction;
   const litter = selectField(t('repro.litter'), 'repro-litter', r.litterSize === null ? '' : String(r.litterSize), integerChoices(12, t('repro.notEntered')));
@@ -148,15 +153,18 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const logError = h('p', { class: 'form-error', role: 'alert' });
   const logBcs = selectField(t('log.bcs'), 'log-bcs', '', integerChoices(9, t('log.bcsNone')));
   const logDate = field(t('log.date'), 'log-date', asOf, { type: 'date', required: false });
+  let logDateSet = false;
+  logDate.querySelector('input')!.addEventListener('input', () => { logDateSet = true; });
   const logWeight = field(t('log.weight'), 'log-weight', '', { numeric: true, maxDecimals: 3, required: false, unit: 'kg' });
   dateMax();
   function addEntry(): void {
     try {
       // The page may have been open since before midnight: today's weigh-in must not count as a future date.
       const today = todayLocalISO(); logDate.querySelector('input')!.max = today;
+      if (!logDateSet) logDate.querySelector('input')!.value = today;
       const date = formText(form, 'log-date'); const weightKg = decimal(formText(form, 'log-weight'), t('log.weight'), 3);
       if (!date) throw new Error(t('log.dateRequired'));
-      if (daysBetween(date, today) < 0) throw new Error(t('log.dateFuture'));
+      if (daysBetween(dateValue(date, t('log.date')), today) < 0) throw new Error(t('log.dateFuture'));
       if (weightKg < limits.weightKgMin || weightKg > limits.weightKgMax) throw new Error(t('log.weightRange', { min: num(limits.weightKgMin), max: num(limits.weightKgMax) }));
       // One weigh-in per day: an entry on the same date is replaced, after asking.
       const others = log.filter(e => e.date !== date);
@@ -222,7 +230,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     if (years !== null && years > 30) throw new Error(t('error.approxAgeRange'));
     // Saving "approximate" with no age would silently clear a birth date the cat had.
     if (mode === 'approx' && years === null) throw new Error(t('error.approxAgeMissing'));
-    if (mode === 'birth' && formText(form, 'cat-birth') && daysBetween(formText(form, 'cat-birth'), todayLocalISO()) < 0) throw new Error(t('wizard.age.future'));
+    if (mode === 'birth' && formText(form, 'cat-birth') && daysBetween(dateValue(formText(form, 'cat-birth'), t('profile.birthDate')), todayLocalISO()) < 0) throw new Error(t('wizard.age.future'));
+    if (neutered === 'yes' && formText(form, 'cat-neutered-date')) dateValue(formText(form, 'cat-neutered-date'), t('profile.neuteredDate'));
     const profile: Profile = {
       birthDate: mode === 'birth' ? formText(form, 'cat-birth') || null : years === null ? null : birthDateFromAge(years, asOf),
       approxAgeYears: null,
@@ -322,7 +331,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     if (n.status === 'not-applicable') { fill(nutritionBox); return; }
     if (n.status === 'incomplete-data') {
       const names = n.missingFoodIds.map(fid => ctx.store.plan.foods.find(f => f.id === fid)?.name ?? fid);
-      fill(nutritionBox, h('h3', null, t('nutrition.title')), h('p', { class: 'caption' }, msg('nutrition.incomplete-data')),
+      // No food named: every food has its analysis, but the foods supply no energy (ENGINE.md §7, kcal ≤ 0).
+      fill(nutritionBox, h('h3', null, t('nutrition.title')), h('p', { class: 'caption' }, names.length ? msg('nutrition.incomplete-data') : t('nutrition.noEnergy')),
         names.length ? h('p', { class: 'caption' }, t('nutrition.missing', { foods: names.join(', ') })) : null); return;
     }
     fill(nutritionBox, h('h3', null, t('nutrition.title')), h('dl', { class: 'stat-list' },

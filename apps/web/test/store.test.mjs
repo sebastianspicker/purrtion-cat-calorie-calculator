@@ -399,3 +399,51 @@ test('browser store: checkMissed (a page restored from the back/forward cache) a
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Denied'); } });
   assert.equal(store.checkMissed(false), 'ignored', 'unavailable storage');
 });
+test('browser store: an import in recovery mode backs up the readable plan another tab stored meanwhile', () => {
+  const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
+  const other = structuredClone(sample); other.name = 'Saved in the other tab';
+  map.set(KEY, JSON.stringify(other)); // the storage event is still queued behind the confirm dialog
+  const imported = structuredClone(sample); imported.name = 'Imported';
+  assert.equal(store.commit(imported, true), true);
+  assert.equal(JSON.parse(map.get(KEY + '.previous')).name, 'Saved in the other tab');
+  assert.equal(map.has(KEY + '.recovery'), false);
+});
+test('browser store: unreadable text another tab stored meanwhile goes to .recovery, not over the previous plan', () => {
+  const mine = structuredClone(sample); mine.name = 'Mine';
+  const map = storage({[KEY]: JSON.stringify(mine), [KEY + '.previous']: 'the plan before mine'}); const store = new PlanStore(sample);
+  map.set(KEY, 'written by a newer build');
+  const imported = structuredClone(sample); imported.name = 'Imported';
+  assert.equal(store.commit(imported, true), true);
+  assert.equal(map.get(KEY + '.recovery'), 'written by a newer build');
+  assert.equal(map.get(KEY + '.previous'), 'the plan before mine');
+});
+test('browser store: an import whose write fails leaves the earlier backup as it was', () => {
+  const mine = structuredClone(sample); mine.name = 'Mine';
+  const map = storage({[KEY]: JSON.stringify(mine), [KEY + '.previous']: 'the plan before mine'}); const store = new PlanStore(sample);
+  const setItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key, value) => { if (key === KEY) throw new Error('Quota'); setItem(key, value); };
+  const imported = structuredClone(sample); imported.name = 'Imported';
+  assert.equal(store.commit(imported, true), false); assert.equal(store.notice, 'save-failed');
+  assert.equal(JSON.parse(map.get(KEY)).name, 'Mine');
+  assert.equal(map.get(KEY + '.previous'), 'the plan before mine');
+  // With no earlier backup, the copy made for the failed import goes again.
+  map.delete(KEY + '.previous');
+  assert.equal(store.commit(imported, true), false); assert.equal(map.has(KEY + '.previous'), false);
+});
+test('browser store: recovery mode ends when the unreadable data is removed from storage, and nothing is written back', () => {
+  const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
+  map.delete(KEY);
+  assert.equal(store.storageEvent(KEY, false), 'cleared');
+  assert.equal(store.recoveryMode, false); assert.equal(store.notice, ''); assert.equal(store.damagedJSON(), null); assert.equal(map.size, 0);
+  const next = structuredClone(sample); next.cats[0].extraKcal = 20;
+  assert.equal(store.commit(next), true); assert.equal(JSON.parse(map.get(KEY)).cats[0].extraKcal, 20);
+});
+test('browser store: a change made in recovery mode stays flagged when the unreadable data is removed', () => {
+  const map = storage({[KEY]: 'broken'}); const store = new PlanStore(sample);
+  const next = structuredClone(sample); next.cats[0].extraKcal = 20;
+  assert.equal(store.commit(next), false);
+  map.delete(KEY);
+  assert.equal(store.storageEvent(null, true), 'cleared');
+  assert.equal(store.unsaved, true); assert.equal(store.notice, 'save-failed'); assert.equal(store.plan.cats[0].extraKcal, 20);
+  assert.equal(store.commit(store.plan), true); assert.equal(store.unsaved, false); assert.equal(store.notice, '');
+});

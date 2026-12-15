@@ -81,7 +81,7 @@ async function boot(): Promise<void> {
   function render(): void {
     if (page.kind === 'cat' && !store.plan.cats.some(c => c.id === (page as { kind: 'cat'; id: string }).id)) page = { kind: 'household' };
     document.documentElement.lang = getLocale();
-    // The household view carries the full title; the other views name themselves, so tabs and history entries can be told apart.
+    // The household view carries the full title; the other views name themselves, so browser tabs can be told apart.
     const view = page.kind === 'cat' ? store.plan.cats.find(c => c.id === (page as { kind: 'cat'; id: string }).id)!.name
       : page.kind === 'foods' ? t('nav.foods') : page.kind === 'method' ? t('nav.method') : null;
     document.title = view === null ? t('app.title') : `${view} – Purrtion`;
@@ -138,6 +138,8 @@ async function boot(): Promise<void> {
   const editing = () => isDirty() || Boolean(document.querySelector('dialog[open]'));
   function react(result: ReturnType<PlanStore['external']>): void {
     if (result === 'reloaded') { flash = { text: t('sync.updated'), kind: 'note' }; render(); }
+    // "How it works" offers the export of unreadable data, so that page is drawn again when nothing on it is being edited.
+    else if (result === 'unreadable' && page.kind === 'method' && !editing()) render();
     else if (result === 'conflict' || result === 'unreadable' || result === 'cleared') {
       renderTurn += 1; // a fill still waiting for its frame would put an older notice back
       const box = root.querySelector('#app-notices');

@@ -5,7 +5,8 @@ const LEGACY_KEY = 'purrtion.plan.v1';
 type StoreNotice = '' | 'storage-unavailable' | 'saved-unreadable' | 'save-failed' | 'external-conflict' | 'save-conflict' | 'external-unreadable';
 /**
  * Result of a change made in another tab: reloaded into memory, kept because of unsaved edits (conflict), unreadable, or ignored.
- * `cleared`: storage now holds exactly the plan in memory, so an unsaved state and its notice ended; a dirty form stays as it is.
+ * `cleared`: a state and its notice ended without a new plan to show (storage now holds exactly the plan in memory, or the
+ * unreadable data was removed from storage); a dirty form stays as it is.
  */
 type ExternalResult = 'ignored' | 'reloaded' | 'conflict' | 'unreadable' | 'cleared';
 /** Local-only persistence. Invalid saved data is never silently overwritten. */
@@ -50,6 +51,9 @@ export class PlanStore {
   private isSample(stored: string): boolean {
     try { return isUntouchedSample(parsePlanJSON(stored), this.shippedSample); } catch { return false; }
   }
+  private isReadable(stored: string): boolean {
+    try { parsePlanJSON(stored); return true; } catch { return false; }
+  }
   /** Validates and keeps the plan in memory; returns whether it was also persisted (false: recovery mode or a failed write, see `notice`). */
   commit(candidate: Plan, replaceDamaged = false): boolean {
     const next = parsePlan(candidate);
@@ -66,13 +70,26 @@ export class PlanStore {
       }
       const text = planToJSON(next);
       // An explicit replace keeps what it replaces. Unreadable data and a readable plan use separate keys, so a later import never erases the only copy of damaged data.
+      let backupKey: string | null = null, backupBefore: string | null = null;
       if (replaceDamaged) {
-        const old = this.damagedData ?? localStorage.getItem(KEY);
+        // What storage holds now, not this tab's view of it: another tab may have saved while the confirm dialog was open, and its
+        // event is still waiting. The copy in memory counts only when storage no longer holds anything.
+        const old = localStorage.getItem(KEY) ?? this.damagedData;
         // Not worth keeping, because it would push out the user's own plan: the untouched sample (e.g. right after a reset),
         // and a plan identical to the new one (the same file imported twice).
-        if (old !== null && old !== text && !this.isSample(old)) localStorage.setItem(`${KEY}.${this.damagedData !== null ? 'recovery' : 'previous'}`, old);
+        if (old !== null && old !== text && !this.isSample(old)) {
+          backupKey = `${KEY}.${this.isReadable(old) ? 'previous' : 'recovery'}`;
+          backupBefore = localStorage.getItem(backupKey);
+          localStorage.setItem(backupKey, old);
+        }
       }
-      localStorage.setItem(KEY, text); this.lastSeen = text;
+      try { localStorage.setItem(KEY, text); }
+      catch (error) {
+        // Nothing was replaced, so the earlier backup must not be lost to a copy of the plan that is still stored.
+        if (backupKey !== null) try { if (backupBefore === null) localStorage.removeItem(backupKey); else localStorage.setItem(backupKey, backupBefore); } catch { /* storage is failing; nothing more can be done */ }
+        throw error;
+      }
+      this.lastSeen = text;
       this.recoveryMode = false; this.damagedData = null; this.notice = ''; this.unsaved = false;
       return true;
     } catch { this.notice = 'save-failed'; return false; }
@@ -87,7 +104,14 @@ export class PlanStore {
   external(key: string | null, newValue: string | null, dirty: boolean): ExternalResult {
     if (key !== KEY) return 'ignored';
     this.lastSeen = newValue;
-    if (newValue === null) return 'ignored';
+    if (newValue === null) {
+      if (!this.recoveryMode) return 'ignored';
+      // The unreadable data is gone from storage (removed with the browser's tools), so a save can no longer overwrite it:
+      // recovery mode ends. The copy in memory is dropped too and not written back: whoever cleared the storage meant to.
+      // Commits made during recovery mode are still only in memory; the next save stores them.
+      this.recoveryMode = false; this.damagedData = null; this.notice = this.unsaved ? 'save-failed' : '';
+      return 'cleared';
+    }
     let next: Plan;
     try { next = roundToEditorPrecision(parsePlanJSON(newValue)); } // as on load, so the comparison below uses the same values
     catch { this.damagedData = newValue; this.recoveryMode = true; this.notice = 'external-unreadable'; return 'unreadable'; }

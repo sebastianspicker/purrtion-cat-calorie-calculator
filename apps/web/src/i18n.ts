@@ -49,6 +49,7 @@ const en = {
   'error.finite': '{label}: enter a finite number.',
   'error.approxAgeRange': 'Approximate age: enter 0 to 30 years.',
   'error.approxAgeMissing': 'Approximate age: enter the age, or choose “Unknown”.',
+  'error.date': '{label}: enter a complete date with a four-digit year.',
   'error.generic': 'Something went wrong.',
   'ui.remove': 'Remove',
   'ui.cancel': 'Cancel',
@@ -295,6 +296,7 @@ const en = {
   'portions.over': 'Fixed meals and extras are already {kcal} kcal over the target.',
   'nutrition.title': 'Nutrient check',
   'nutrition.missing': 'Missing analysis: {foods}.',
+  'nutrition.noEnergy': 'No nutrient check: the foods in this plan supply no energy.',
   'nutrition.protein': 'Protein',
   'nutrition.proteinValue': '{value} g per 1000 kcal (minimum {min})',
   'nutrition.proteinDay': 'Protein per day',
@@ -535,6 +537,7 @@ const en = {
   'wizard.foods.noMeal': 'No fixed meal',
   'wizard.foods.mealLabel': 'Fixed meal',
   'wizard.foods.gramsRange': 'Enter between 0 and {max} g.',
+  'wizard.foods.gone': 'A food chosen here was removed in another tab. Choose the foods again.',
   'wizard.summary.title': 'Your starting point',
   'wizard.summary.bubble': 'Here is what the calculation suggests. You choose the target.',
   'wizard.outcome.legend': 'Daily target',
@@ -602,6 +605,7 @@ const de: Record<UiKey, string> = {
   'error.finite': '{label}: Geben Sie eine endliche Zahl ein.',
   'error.approxAgeRange': 'Ungefähres Alter: Geben Sie 0 bis 30 Jahre ein.',
   'error.approxAgeMissing': 'Ungefähres Alter: Geben Sie das Alter ein oder wählen Sie „Unbekannt“.',
+  'error.date': '{label}: Geben Sie ein vollständiges Datum mit vierstelliger Jahreszahl ein.',
   'error.generic': 'Etwas ist schiefgelaufen.',
   'ui.remove': 'Entfernen',
   'ui.cancel': 'Abbrechen',
@@ -848,6 +852,7 @@ const de: Record<UiKey, string> = {
   'portions.over': 'Feste Mahlzeiten und Extras liegen bereits {kcal} kcal über dem Zielwert.',
   'nutrition.title': 'Nährstoffprüfung',
   'nutrition.missing': 'Fehlende Analyse: {foods}.',
+  'nutrition.noEnergy': 'Keine Nährstoffprüfung: Die Futtermittel in diesem Plan liefern keine Energie.',
   'nutrition.protein': 'Protein',
   'nutrition.proteinValue': '{value} g pro 1000 kcal (Minimum {min})',
   'nutrition.proteinDay': 'Protein pro Tag',
@@ -1088,6 +1093,7 @@ const de: Record<UiKey, string> = {
   'wizard.foods.noMeal': 'Keine feste Mahlzeit',
   'wizard.foods.mealLabel': 'Feste Mahlzeit',
   'wizard.foods.gramsRange': 'Geben Sie 0 bis {max} g ein.',
+  'wizard.foods.gone': 'Ein hier gewähltes Futter wurde in einem anderen Tab entfernt. Wählen Sie das Futter erneut aus.',
   'wizard.summary.title': 'Ihr Ausgangspunkt',
   'wizard.summary.bubble': 'Das schlägt die Berechnung vor. Den Zielwert wählen Sie.',
   'wizard.outcome.legend': 'Tageszielwert',
@@ -1150,6 +1156,7 @@ export function signed(value: number, digits = 1): string {
 export function dateText(iso: string): string {
   return new Intl.DateTimeFormat(current, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 }
-export function shortDate(iso: string): string {
-  return new Intl.DateTimeFormat(current, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+/** Day and month for an axis label; with the year when the axis spans more than one. */
+export function shortDate(iso: string, withYear = false): string {
+  return new Intl.DateTimeFormat(current, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 }

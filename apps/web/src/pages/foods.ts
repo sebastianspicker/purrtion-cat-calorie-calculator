@@ -25,13 +25,19 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
   let oldUnit: EnergyUnit = food?.energyUnit ?? 'kcal/100g';
   const unitControl = selectField(t('food.unit'), `${prefix}unit`, oldUnit, units);
   const energyControl = field(t('food.energy'), `${prefix}energy`, food?.energyPerUnit ?? '', { numeric: true, maxDecimals: 4, required: false, help: t('food.energy.help') });
+  const energyInput = energyControl.querySelector('input')!;
+  // The value as last typed, with its unit. Every unit change converts from it, so switching away and back restores the typed
+  // text exactly (351 kJ/100 g would otherwise come back as 350.9999).
+  let typed = { text: energyInput.value, unit: oldUnit };
+  energyInput.addEventListener('input', () => { typed = { text: energyInput.value, unit: oldUnit }; });
   unitControl.querySelector('select')!.addEventListener('change', event => {
-    const select = event.currentTarget as HTMLSelectElement; const input = energyControl.querySelector('input')!;
-    if (input.value.trim()) {
-      try { input.value = inputNumber(Math.round(energyInUnit({ energyPerUnit: decimal(input.value, t('food.energy'), 4), energyUnit: oldUnit }, select.value as EnergyUnit) * 1e4) / 1e4); }
-      catch { select.value = oldUnit; error.textContent = t('food.unitError'); return; }
+    const select = event.currentTarget as HTMLSelectElement; const next = select.value as EnergyUnit;
+    if (typed.text.trim()) {
+      try { energyInput.value = next === typed.unit ? typed.text : inputNumber(Math.round(energyInUnit({ energyPerUnit: decimal(typed.text, t('food.energy'), 4), energyUnit: typed.unit }, next) * 1e4) / 1e4); }
+      // With the energy taken from the analysis the field is switched off and its text is not used: the unit may change freely.
+      catch { if (!energyInput.disabled) { select.value = oldUnit; error.textContent = t('food.unitError'); return; } }
     }
-    oldUnit = select.value as EnergyUnit;
+    oldUnit = next;
     if (error.textContent === t('food.unitError')) error.textContent = '';
   });
   const a = food?.analysis ?? null;
@@ -58,6 +64,11 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
         if (inUse) { error.textContent = t('food.inUse'); return; }
         if (canReplacePage() && confirm(t('food.deleteConfirm', { name: food.name }))) { ctx.store.commit({ ...ctx.store.plan, foods: ctx.store.plan.foods.filter(f => f.id !== id) }); ctx.render(); }
       }, 'button subtle')));
+  // With the energy calculated from the analysis the declared value is not used: its field is switched off, so leftover text in it
+  // can neither block Save (a switched-off field is not validated by the browser) nor be mistaken for the value in use.
+  const sourceSelect = form.querySelector<HTMLSelectElement>(`[name="${prefix}source"]`)!;
+  const syncSource = () => { energyInput.disabled = sourceSelect.value === 'analysis'; };
+  sourceSelect.addEventListener('change', syncSource); syncSource();
   function canReplacePage(): boolean {
     const otherEdits = [...document.querySelectorAll<HTMLFormElement>('form[data-dirty="true"]')].some(f => f !== form);
     return !otherEdits || confirm(t('food.otherEdits'));

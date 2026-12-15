@@ -1,6 +1,6 @@
-import { calculatePlan, defaultProfile, todayLocalISO, daysBetween, birthDateFromAge, energyModel,
+import { calculatePlan, defaultProfile, todayLocalISO, daysBetween, birthDateFromAge, energyModel, isISODate,
   type Cat, type CatIcon, type CatResult, type Goal, type Lifestyle, type MedicalFlag, type MuscleCondition, type Neutered, type Plan, type ReproductionStatus, type Sex, type TargetSource } from '../../../packages/core/src/index.js';
-import { h, fill, refill, button, field, selectField, radioGroup, checkbox, decimal, wholeKcal, errorText, newId, notice, formText } from './dom.js';
+import { h, fill, refill, button, field, selectField, radioGroup, checkbox, decimal, dateValue, wholeKcal, errorText, newId, notice, formText } from './dom.js';
 import { t, num, type UiKey } from './i18n.js';
 import { avatar, catFace, type Expression } from './mascot.js';
 import { createEstimateView, idealWeightToStore } from './estimate.js';
@@ -28,7 +28,8 @@ interface Step {
 }
 const KITTEN_NEUTER_SKIP_MONTHS = 6;
 function ageMonths(a: Answers, asOf: string): number | null {
-  if (a.ageMode === 'birth' && a.birthDate) { const days = daysBetween(a.birthDate, asOf); return days < 0 ? null : days / energyModel.units.daysPerMonth; }
+  // A date the engine would refuse (a year still being typed: 0020) gives no age; it must not throw, because every step change asks.
+  if (a.ageMode === 'birth' && a.birthDate) { if (!isISODate(a.birthDate)) return null; const days = daysBetween(a.birthDate, asOf); return days < 0 ? null : days / energyModel.units.daysPerMonth; }
   if (a.ageMode === 'approx' && (a.years || a.months)) {
     // Unvalidated text (a step revisited with partial answers) simply gives no age.
     try { return (a.years ? wholeNumber(a.years, '', 0, 30) : 0) * 12 + (a.months ? wholeNumber(a.months, '', 0, 11) : 0); } catch { return null; }
@@ -63,15 +64,17 @@ function wholeNumber(text: string, label: string, min: number, max: number): num
 }
 
 export function openWizard(ctx: AppContext): void {
-  const asOf = todayLocalISO();
-  const plan = ctx.store.plan;
+  // Today, read again on every step change: a setup left open past midnight must not turn today's birth date into a future one.
+  let asOf = todayLocalISO();
+  // Replaced in create() when another tab saved while the dialog was open.
+  let plan = ctx.store.plan;
   const a: Answers = { name: '', icon: null, sex: 'unknown', ageMode: 'birth', birthDate: '', years: '', months: '', weight: '', neutered: 'unknown',
     lifestyle: '', bcs: '', mcs: '', expectedAdult: '', repro: 'none', litter: '', week: '', medical: [], endOfLife: false, goal: 'maintain',
     balanceFoodId: defaultBalanceFood(ctx) ?? '', mealFoodId: '', mealGrams: '', outcome: 'estimate', ownKcal: '', ownSource: 'owner' };
   let touched = false;
   /** The summary chose "own target" because no estimate could be offered; not the user's choice, so it is undone when one can. */
   let ownWasForced = false;
-  const foodChoices = plan.foods.map(f => [f.id, f.name] as const);
+  const foodChoices = () => plan.foods.map(f => [f.id, f.name] as const);
 
   const steps: Step[] = [
     { id: 'name', title: 'wizard.name.title', bubble: 'wizard.name.bubble', expression: 'happy',
@@ -88,6 +91,7 @@ export function openWizard(ctx: AppContext): void {
     { id: 'age', title: 'wizard.age.title', bubble: 'wizard.age.bubble', expression: 'curious',
       render: () => {
         const birth = field(t('profile.birthDate'), 'wiz-birth', a.birthDate, { type: 'date', required: false });
+        birth.querySelector('input')!.max = asOf; // as on the cat page: the picker offers no future date
         const approx = h('div', { class: 'fields-grid' }, field(t('wizard.age.years'), 'wiz-years', a.years, { numeric: true, maxDecimals: 0, required: false, unit: t('unit.years') }),
           field(t('wizard.age.months'), 'wiz-months', a.months, { numeric: true, maxDecimals: 0, required: false, unit: t('unit.months') }));
         const group = radioGroup(t('profile.ageMode'), 'wiz-age-mode', a.ageMode, [['birth', t('profile.ageMode.birth')], ['approx', t('profile.ageMode.approx')], ['unknown', t('profile.ageMode.unknown')]], 'segmented');
@@ -100,7 +104,7 @@ export function openWizard(ctx: AppContext): void {
         a.birthDate = formText(root, 'wiz-birth'); a.years = formText(root, 'wiz-years'); a.months = formText(root, 'wiz-months');
         if (a.ageMode === 'birth') {
           if (!a.birthDate) throw new Error(t('wizard.age.birthRequired'));
-          if (daysBetween(a.birthDate, asOf) < 0) throw new Error(t('wizard.age.future'));
+          if (daysBetween(dateValue(a.birthDate, t('profile.birthDate')), asOf) < 0) throw new Error(t('wizard.age.future'));
         }
         if (a.ageMode === 'approx') {
           if (!a.years && !a.months) throw new Error(t('wizard.age.approxRequired'));
@@ -169,8 +173,8 @@ export function openWizard(ctx: AppContext): void {
     { id: 'foods', title: 'wizard.foods.title', bubble: 'wizard.foods.bubble', expression: 'curious',
       render: () => {
         const grams = field(t('meal.grams'), 'wiz-meal-grams', a.mealGrams, { numeric: true, maxDecimals: 2, required: false, unit: 'g' });
-        const meal = selectField(t('wizard.foods.meal'), 'wiz-meal-food', a.mealFoodId, [['', t('wizard.foods.noMeal')], ...foodChoices]);
-        const box = h('div', null, selectField(t('balance.food'), 'wiz-balance', a.balanceFoodId, foodChoices, t('wizard.foods.balanceHelp')),
+        const meal = selectField(t('wizard.foods.meal'), 'wiz-meal-food', a.mealFoodId, [['', t('wizard.foods.noMeal')], ...foodChoices()]);
+        const box = h('div', null, selectField(t('balance.food'), 'wiz-balance', a.balanceFoodId, foodChoices(), t('wizard.foods.balanceHelp')),
           h('div', { class: 'fields-grid' }, meal, grams));
         const sync = () => { grams.hidden = !formText(box, 'wiz-meal-food'); };
         meal.addEventListener('change', sync); sync(); return box;
@@ -297,7 +301,10 @@ export function openWizard(ctx: AppContext): void {
     title.focus();
   }
   function go(delta: number): void {
+    // The step on screen is looked up with the date it was drawn with: two steps are skipped by age, and a new day could put
+    // another step at this position. Only then is today read again.
     const list = visible(); const step = list[index]!;
+    asOf = todayLocalISO();
     if (delta > 0) {
       try { step.read(content, a); touched = true; } catch (err) { error.textContent = errorText(err); content.querySelector<HTMLElement>('input, select')?.focus(); return; }
       if (step.id === 'summary') { create(); return; }
@@ -313,14 +320,24 @@ export function openWizard(ctx: AppContext): void {
     }
   }
   function create(): void {
+    asOf = todayLocalISO();
+    // Another tab may have saved while the dialog was open: pick that plan up instead of overwriting it. The answers were given
+    // against the plan the dialog opened with, so they are checked against the new one before anything is computed from them.
+    if (ctx.store.discardEdits()) ctx.render();
+    plan = ctx.store.plan;
+    const has = (foodId: string) => plan.foods.some(f => f.id === foodId);
+    if (plan.cats.length >= limits.cats) { error.textContent = t('cat.max', { max: String(limits.cats) }); return; }
+    if (!has(a.balanceFoodId) || (a.mealFoodId && !has(a.mealFoodId))) {
+      if (!has(a.balanceFoodId)) a.balanceFoodId = defaultBalanceFood(ctx) ?? '';
+      if (a.mealFoodId && !has(a.mealFoodId)) { a.mealFoodId = ''; a.mealGrams = ''; }
+      index = visible().findIndex(step => step.id === 'foods'); show(); error.textContent = t('wizard.foods.gone'); return;
+    }
     try {
       const estimate = probe().result.estimate, start = usableStart(probe().result);
       const target = chosenTarget(start); if (!target) throw new Error(t('wizard.outcome.needTarget'));
       const cat = buildCat(target.kcal, target.source);
       const storedIdeal = a.outcome === 'estimate' && start !== null ? idealWeightToStore(estimate) : null;
       if (storedIdeal !== null) cat.profile = { ...cat.profile, idealWeightKg: storedIdeal, idealWeightSource: 'estimate' };
-      // Another tab may have saved while the dialog was open: pick that plan up instead of overwriting it.
-      if (ctx.store.discardEdits()) ctx.render();
       const persisted = ctx.store.commit({ ...ctx.store.plan, cats: [...ctx.store.plan.cats, cat] });
       document.querySelectorAll<HTMLFormElement>('form[data-dirty]').forEach(f => { f.dataset.dirty = 'false'; });
       close(); if (persisted) ctx.notify(t('wizard.created', { name: cat.name }), 'success'); ctx.navigate({ kind: 'cat', id: cat.id });

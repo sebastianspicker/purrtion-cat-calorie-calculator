@@ -1,5 +1,5 @@
 import { t, getLocale, num, type UiKey } from './i18n.js';
-import { PlanError, energyModel } from '../../../packages/core/src/index.js';
+import { PlanError, energyModel, isISODate } from '../../../packages/core/src/index.js';
 export type Child = Node | string | number | null | undefined | false;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K,
   attributes: Record<string, string | number | boolean> | null = null, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -37,10 +37,13 @@ export function removeButton(labelField: string, action: () => void): HTMLButton
   const result = button(t('ui.remove'), action, 'button subtle');
   result.id = `${labelField}-remove`; result.setAttribute('aria-labelledby', `${result.id} ${labelField}`); return result;
 }
-/** Accepts `5`, `5.5`, `5,5`, `.5` and `5.`; one decimal separator, no sign, no grouping, at most `maxDecimals` decimals. */
+/**
+ * Accepts `5`, `5.5`, `5,5`, `.5` and `5.`; one decimal separator, no sign, no grouping, at most `maxDecimals` decimals.
+ * Spaces around the number are allowed, as `decimal()` trims them: a pasted " 4.5" must not be refused by the browser alone.
+ */
 export function decimalPattern(maxDecimals: number): string {
-  if (maxDecimals < 1) return '[0-9]+[.,]?';
-  return `([0-9]+([.,][0-9]{0,${maxDecimals}})?|[.,][0-9]{1,${maxDecimals}})`;
+  if (maxDecimals < 1) return '\\s*[0-9]+[.,]?\\s*';
+  return `\\s*([0-9]+([.,][0-9]{0,${maxDecimals}})?|[.,][0-9]{1,${maxDecimals}})\\s*`;
 }
 const decimalExpression = /^([0-9]+([.,][0-9]*)?|[.,][0-9]+)$/;
 /** A numeric field must say how many decimals it accepts, so "1,200" cannot silently become 1.2. */
@@ -91,6 +94,14 @@ export function decimal(value: string, label: string, maxDecimals: number): numb
   const number = Number(text.replace(',', '.'));
   if (!Number.isFinite(number)) throw new Error(t('error.finite', { label }));
   return number;
+}
+/**
+ * A date field's value, checked before the engine sees it. A date input can hold a year outside 0100–9999 (while a year is being
+ * typed over, or with five digits), and the engine's own error for that is English only.
+ */
+export function dateValue(text: string, label: string): string {
+  if (!isISODate(text)) throw new Error(t('error.date', { label }));
+  return text;
 }
 /** Nearest whole kcal, the figure printed for the estimate; raised only when that falls below the engine's floor, so a target taken from an estimate is never under it. */
 export const wholeKcal = (kcal: number, floor: number | null = null): number =>

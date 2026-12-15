@@ -276,7 +276,9 @@ def main() -> None:
 
             # A future date of birth is refused, as in the wizard; the saved plan keeps the old date.
             page.locator('[name="cat-birth"]').fill("2999-01-01")
-            assert page.locator('[name="cat-birth"]').evaluate("e => e.validity.rangeOverflow"), "the date field has no max"
+            # The attribute, not `validity.rangeOverflow`: whether a build checks a date field's range depends on the engine
+            # (WebKit on Linux gates the Pages deploy and has never run this step). The refusal itself is asserted below.
+            expect(page.locator('[name="cat-birth"]')).to_have_attribute("max", re.compile(r"^\d{4}-\d{2}-\d{2}$"))
             page.get_by_role("button", name="Save cat plan", exact=True).click()
             assert saved()["cats"][0]["profile"]["birthDate"] == cat0["profile"]["birthDate"]
             # Without the field's own limit the form's rule still refuses the date and says why.
@@ -400,6 +402,12 @@ def main() -> None:
             next_step()
             wizard.locator('label.icon-choice:has([name="wiz-icon"][value="fish"])').click()
             next_step()
+            # A date field can hold a two-digit year while the year is being typed. The step refuses it in the user's language,
+            # and the setup must not lock up afterwards (every step change asks for the age).
+            expect(wizard.locator('[name="wiz-birth"]')).to_have_attribute("max", re.compile(r"^\d{4}-\d{2}-\d{2}$"))
+            wizard.locator('[name="wiz-birth"]').fill("0020-05-01")
+            next_step()
+            expect(wizard.locator(".form-error")).to_contain_text("four-digit year")
             wizard.locator('label.choice:has([name="wiz-age-mode"][value="approx"])').click()
             wizard.locator('[name="wiz-years"]').fill("4")
             next_step()

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decimal, decimalPattern, wholeKcal, newId, errorText, full } from '../../../dist/web/apps/web/src/dom.js';
+import { decimal, decimalPattern, dateValue, wholeKcal, newId, errorText, full } from '../../../dist/web/apps/web/src/dom.js';
 import { detectLocale, translate, ui, setLocale, num, signed } from '../../../dist/web/apps/web/src/i18n.js';
 import { parsePlanJSON, parsePlan, calculatePlan } from '../../../dist/web/packages/core/src/index.js';
 import { allowedGoals, goalReasonKey } from '../../../dist/web/apps/web/src/wizard.js';
@@ -35,7 +35,9 @@ test('decimal: rejects more decimals than the field allows, so grouped input is 
 test('decimal pattern: matches the same inputs as decimal() for the field limit', () => {
   const matches = (limit, text) => new RegExp(`^${decimalPattern(limit)}$`, 'v').test(text);
   for (const [limit, text, ok] of [[1, '1200', true], [1, '1200,5', true], [1, '1,200', false], [3, '4,125', true], [3, '4,1255', false],
-    [2, '.25', true], [2, '.255', false], [2, '5.', true], [1, '.', false], [0, '12', true], [0, '1.5', false]])
+    [2, '.25', true], [2, '.255', false], [2, '5.', true], [1, '.', false], [0, '12', true], [0, '1.5', false],
+    // decimal() trims, so the browser's own check must not refuse a pasted value with spaces around it
+    [3, ' 4.5', true], [3, '4.5 ', true], [0, ' 12 ', true], [3, '4 5', false], [3, ' ', false]])
     assert.equal(matches(limit, text), ok, `${limit} ${text}`);
 });
 test('locale detection: saved preference, then a German browser language, else English', () => {
@@ -109,6 +111,23 @@ test('wizard goals: loss only from BCS 6 up, gain only at BCS 4, kittens, reprod
   assert.deepEqual(goals({ bcs: '8', sex: 'male', neutered: 'no', repro: 'gestation' }), ['loss', 'maintain'], 'a male answer of a skipped step is ignored');
 });
 
+test('wizard: a birth date the engine would refuse gives no age instead of an error on every step change', () => {
+  const asOf = '2026-10-09';
+  // What a date field holds while its year is typed over ("20" so far), and a five-digit year.
+  for (const birthDate of ['0020-05-01', '12026-05-01']) {
+    const answers = { ageMode: 'birth', birthDate, years: '', months: '', sex: 'female', neutered: 'yes', repro: 'none', bcs: '8' };
+    assert.deepEqual(allowedGoals(answers, asOf), ['loss', 'maintain'], birthDate);
+    assert.equal(goalReasonKey(answers, asOf), 'wizard.goal.over', birthDate);
+  }
+});
+test('dateValue: a date field value outside the engine\'s years is refused in the user\'s language', () => {
+  setLocale('de');
+  assert.throws(() => dateValue('0020-05-01', 'Geburtsdatum'), /^Error: Geburtsdatum: Geben Sie ein vollständiges Datum/);
+  assert.throws(() => dateValue('12026-05-01', 'Geburtsdatum'), /vierstelliger Jahreszahl/);
+  setLocale('en');
+  assert.throws(() => dateValue('2026-02-30', 'Date of birth'), /^Error: Date of birth: enter a complete date/);
+  assert.equal(dateValue('2026-02-28', 'Date of birth'), '2026-02-28');
+});
 test('wizard goal step: the caption names the actual reason, and a score of 1 to 3 is not called ideal', () => {
   const asOf = '2026-10-09';
   const base = { sex: 'female', neutered: 'yes', ageMode: 'approx', years: '5', months: '', birthDate: '', repro: 'none', bcs: '5' };

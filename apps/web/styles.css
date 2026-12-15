@@ -159,6 +159,8 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
   background:none; color:var(--ink); font-size:14px; line-height:1.35; overflow-wrap:anywhere;
 }
 .nav-link:hover { background:var(--sakura-soft); }
+/* "Add a cat" and "Quick add" at the cat limit. */
+.nav-link:disabled { opacity:.55; cursor:not-allowed; background:none; }
 .nav-link.active { background:var(--sakura-soft); border-color:var(--outline); font-weight:650; box-shadow:var(--shadow); }
 .nav-cat { display:flex; align-items:center; gap:8px; }
 .nav-cat > span { min-width:0; }
@@ -238,7 +240,7 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
 .chip {
   display:inline-flex; align-items:center; gap:4px;
   padding:2px 10px; border-radius:999px; border:1.5px solid var(--line);
-  background:var(--panel-soft); font-size:12.5px; font-weight:600; line-height:1.6; white-space:nowrap;
+  background:var(--panel-soft); font-family:var(--round); font-size:12.5px; font-weight:600; line-height:1.6; white-space:nowrap;
 }
 .status-ok { background:var(--matcha-soft); border-color:var(--matcha-ink); color:var(--matcha-ink); }
 /* As in the Mac app: sky for a reference value (the colour of its notice), yolk where an answer is still missing. */
@@ -303,6 +305,8 @@ legend { font-weight:650; font-size:13.5px; padding:0; margin-bottom:6px; }
   display:grid; place-items:center; min-width:44px; height:44px; padding:0 10px;
   border:2px solid var(--outline); border-radius:12px; background:var(--panel); font-size:13px; font-weight:600;
 }
+/* The icons are drawn in fixed brand colours with an ink outline: on a white disc, as on the avatar badge, they stay visible in dark mode. */
+.icon-choice .cat-icon { box-sizing:content-box; padding:3px; border-radius:50%; background:#fff; }
 .icon-choice input:checked + span { border-color:var(--sakura-ink); background:var(--sakura-soft); box-shadow:0 0 0 2px var(--sakura-ink); }
 .icon-choice input:focus-visible + span { outline:3px solid var(--focus); outline-offset:2px; }
 
@@ -415,7 +419,8 @@ tbody th { font-weight:600; }
 .ruler-axis { stroke:var(--ink); stroke-width:1.5; }
 .ruler-tick { stroke:var(--ink); stroke-width:1.2; }
 .ruler-tick.minor { stroke:var(--muted); stroke-width:.8; }
-.ruler-tick-label, .ruler-unit, .chart-label, .chart-unit { fill:var(--muted); font:500 11px var(--round); font-variant-numeric:tabular-nums; }
+/* Sizes are in viewBox units and shrink with the drawing: 13 units is about 9 px on a 360 px phone and 12 px in the desktop panel. */
+.ruler-tick-label, .ruler-unit, .chart-label, .chart-unit { fill:var(--muted); font:500 13px var(--round); font-variant-numeric:tabular-nums; }
 .ruler-unit { font-weight:800; }
 .hatch-bg { fill:var(--sky-soft); }
 .hatch-line { stroke:var(--sky); stroke-width:2; }
@@ -423,7 +428,7 @@ tbody th { font-weight:600; }
 .ruler-range { fill:var(--sky); stroke:var(--sky-ink); stroke-width:1.2; }
 .ruler-start { fill:var(--ink); stroke:var(--panel); stroke-width:1.5; }
 .ruler-floor { stroke:var(--alert); stroke-width:2; stroke-dasharray:4 3; }
-.ruler-floor-label { fill:var(--alert); font:800 11px var(--round); }
+.ruler-floor-label { fill:var(--alert); font:800 13px var(--round); }
 .paw-pin .paw-pad, .paw-pin .paw-stem { fill:var(--sakura); stroke:var(--ink); stroke-width:1.2; }
 .energy-ruler.ready .paw-pin { transition:transform .28s cubic-bezier(.3,.7,.4,1); }
 @media (prefers-reduced-motion:reduce) {
@@ -446,7 +451,7 @@ tbody th { font-weight:600; }
 .chart-grid { stroke:var(--line); stroke-width:1; }
 .chart-axis { stroke:var(--ink); stroke-width:1.2; }
 .chart-ideal { stroke:var(--matcha-ink); stroke-width:1.6; stroke-dasharray:6 4; }
-.chart-ideal-label { fill:var(--matcha-ink); font:800 11px var(--round); }
+.chart-ideal-label { fill:var(--matcha-ink); font:800 13px var(--round); }
 .chart-line { fill:none; stroke:var(--sakura-ink); stroke-width:2; stroke-linejoin:round; }
 .chart-dot { fill:var(--panel); stroke:var(--sakura-ink); stroke-width:2; }
 
@@ -475,7 +480,7 @@ tbody th { font-weight:600; }
 
 /* ---------- Dialogs and the wizard ---------- */
 .modal {
-  width:min(560px,calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:auto;
+  width:min(560px,calc(100vw - 24px)); max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); overflow:auto; /* dvh: the visible height on phones, so the buttons stay above the browser's toolbar */
   padding:22px; color:var(--ink); background:var(--panel);
   border:2px solid var(--outline); border-radius:18px; box-shadow:var(--shadow);
 }
@@ -530,13 +535,17 @@ tbody th { font-weight:600; }
 @media print {
   body { background:#fff; color:#000; font-size:11pt; }
   :root, :root:not([data-theme=light]), :root[data-theme=dark] { --ink:#000; --muted:#333; --panel:#fff; --panel-soft:#fff; --line:#999; --field-line:#666; --outline:#000; --sakura-ink:#000; --sky-ink:#000; --matcha-ink:#000; --yolk-ink:#000; --alert:#000; --on-accent:#fff; --sakura-soft:#fff; --sky-soft:#fff; --matcha-soft:#fff; --yolk-soft:#fff; --alert-soft:#fff; color-scheme:light; }
-  .no-print, button, .toolbar, .sidebar, .page-footer, .activity-editor, .skip-link, #app-notices { display:none !important; }
+  .no-print, button, .toolbar, .sidebar, .page-footer, .activity-editor, .skip-link, .sticky-actions, #app-notices { display:none !important; }
   .app-shell { display:block; }
   .main-content { padding:0; max-width:none; }
   .sticker, .notice { box-shadow:none; border:1px solid #000; break-inside:avoid; }
   .bowls { grid-template-columns:repeat(3,1fr); gap:10px; }
   .bowl svg { display:none; }
   .chip { border-color:#000; background:#fff; color:#000; }
-  .detail-grid { grid-template-columns:1fr; }
+  .detail-grid { grid-template-columns:minmax(0,1fr); }
+  /* A scroll box prints only what is visible: the activities table has one column per cat and must wrap instead. */
+  .table-wrap { overflow:visible; }
+  table { table-layout:fixed; width:100%; }
+  th, td { padding:4px 6px; overflow-wrap:anywhere; }
   a { color:#000; }
 }
