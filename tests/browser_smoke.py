@@ -89,7 +89,10 @@ def main() -> None:
             if args.browser:
                 kwargs["executable_path"] = args.browser
             browser = getattr(playwright, args.engine).launch(**kwargs)
-            page = browser.new_page(viewport={"width": 1440, "height": 1080}, color_scheme="light", locale="en-GB")
+            # An explicit context: the cross-tab step opens a second page in it, which Playwright refuses for the
+            # private context that browser.new_page() creates ("Please use browser.new_context()").
+            context = browser.new_context(viewport={"width": 1440, "height": 1080}, color_scheme="light", locale="en-GB")
+            page = context.new_page()
             errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
@@ -234,10 +237,10 @@ def main() -> None:
             expect(use).to_have_text("Use estimate as target")
             page.locator('[name="medical-ckd"]').uncheck()
             expect(use).to_be_enabled()
-            # The button names the whole-kcal target: the estimate rounded to the nearest kcal, or one more if that fell below the safe floor.
+            # The button offers exactly the figure printed as the estimate (nearest whole kcal, never below the floor).
             shown = int(re.sub(r"\D", "", page.get_by_test_id("estimate-start").inner_text()))
             start = int(re.search(r"Use (\d+) kcal/day as target", use.inner_text()).group(1))
-            assert start in (shown, shown + 1), (shown, start)
+            assert start == shown, (shown, start)
             # A target set by the veterinarian is not replaced without saying so; declining keeps it.
             page.locator('[name="cat-target-source"]').select_option("veterinarian")
             accept_dialogs["value"] = False
@@ -407,7 +410,7 @@ def main() -> None:
             next_step()
             expect(wizard.locator("h2")).to_have_text("Health check")
             next_step()
-            expect(wizard).to_contain_text("ideal range")
+            expect(wizard).to_contain_text("The body condition score is ideal")
             next_step()
             wizard.locator('[name="wiz-balance"]').select_option("dry")
             next_step()
@@ -417,8 +420,9 @@ def main() -> None:
             expect(wizard.get_by_test_id("wizard-portion")).to_have_text(re.compile(r"^\d+ g$"))
             expect(wizard.locator(".wizard-summary")).to_contain_text(re.compile(r"Use \d+ kcal/day as the starting target"))
             expected = int(re.search(r"Use (\d+) kcal/day as the starting target", wizard.locator(".wizard-summary").inner_text()).group(1))
-            # A typical neutered adult: 75 × BW^0.67 = 196.17 kcal/day.
-            assert abs(expected - 75 * 4.2 ** 0.67) < 1, expected
+            # A typical neutered adult: 75 × BW^0.67 = 196.17 kcal/day, offered as the nearest whole number.
+            assert expected == round(75 * 4.2 ** 0.67) == 196, expected
+            assert int(re.sub(r"\D", "", wizard.get_by_test_id("estimate-start").inner_text())) == expected
             shoot("desktop-light-wizard-summary")
             wizard.get_by_role("button", name="Create cat", exact=True).click()
             expect(page.get_by_role("heading", name="Wizard cat", exact=True)).to_be_visible()
@@ -459,12 +463,13 @@ def main() -> None:
             expect(wizard.locator(".guide")).to_be_hidden()
             expect(wizard.get_by_test_id("estimate-start")).to_have_count(0)
             expect(wizard.locator('[name="wiz-outcome"][value="estimate"]')).to_have_count(0)
+            expect(wizard.locator('[name="wiz-outcome"][value="own"]')).to_have_count(1)
             shoot("desktop-light-wizard-refer")
             wizard.get_by_role("button", name="Create cat", exact=True).click()
             expect(wizard.locator(".form-error")).not_to_be_empty()
             wizard.locator('[name="wiz-own-kcal"]').fill("200")
             # A referral shows grams only here too: no energy of the fixed meal, no "over the target" figure.
-            expect(wizard.locator(".wizard-portions")).to_contain_text("400 g")
+            expect(wizard.locator(".wizard-portions")).to_contain_text("Plus the fixed meal: 400 g.")
             expect(wizard.locator(".wizard-portions")).not_to_contain_text("kcal")
             wizard.locator('[name="wiz-own-source"]').select_option("veterinarian")
             wizard.get_by_role("button", name="Create cat", exact=True).click()
@@ -545,7 +550,9 @@ def main() -> None:
 
             # Cross-tab sync (real storage only): a clean page shows another tab's save; a page with unsaved edits warns instead.
             if not args.isolated:
-                other = page.context.new_page()
+                other = context.new_page()
+                other.on("pageerror", lambda error: errors.append(str(error)))
+                other.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
                 other.goto(base, wait_until="networkidle")
                 def save_in_other_tab(name: str) -> None:
                     plan = saved(); plan["name"] = name

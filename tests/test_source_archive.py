@@ -46,6 +46,29 @@ class SourceArchiveTests(unittest.TestCase):
             for name in public:
                 self.assertIn(prefix + name, names, name)
 
+    def test_in_a_git_checkout_only_tracked_files_ship(self):
+        repository = pathlib.Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "fixture"
+            (root / "script").mkdir(parents=True)
+            shutil.copyfile(repository / "script/package_source.py", root / "script/package_source.py")
+            # Names that no exclusion pattern knows: an exported plan saved under the cat's name, and a notes file.
+            untracked = ["Luna.json", "notes/luna-weights.csv"]
+            tracked = ["README.md", "docs/ENGINE.md", "script/package_source.py"]
+            for name in untracked + tracked[:2]:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("Synthetic source-export fixture\n")
+            git = ["git", "-C", str(root)]
+            subprocess.run([*git, "init", "--quiet"], check=True, capture_output=True, text=True)
+            subprocess.run([*git, "add", "--", *tracked], check=True, capture_output=True, text=True)
+            output = pathlib.Path(directory) / "source.zip"
+            subprocess.run([sys.executable, str(root / "script/package_source.py"), str(output)],
+                           check=True, capture_output=True, text=True)
+            with zipfile.ZipFile(output) as archive:
+                names = set(archive.namelist())
+            self.assertEqual(names, {"purrtion/" + name for name in tracked})
+
 
 if __name__ == "__main__":
     unittest.main()

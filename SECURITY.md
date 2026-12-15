@@ -52,7 +52,7 @@ that publishes nothing else, and export a backup regularly.
   rendering), copied verbatim from the published npm package, served from the same origin and
   pinned by version in `apps/web/vendor/README.md`. The font files are likewise local.
   Review the table there when updating. The npm development dependency is TypeScript only.
-- The local preview server binds to 127.0.0.1 unless `HOST` is set, serves GET and HEAD only, and confines reads to
+- The local preview server binds to 127.0.0.1 unless `PURRTION_HOST` is set, serves GET and HEAD only, and confines reads to
   `dist/web` (no path escape through `..` or symlinks). Do not expose it as a production service.
 
 Unreadable existing data is not silently overwritten. Storage failures are shown. Export a
