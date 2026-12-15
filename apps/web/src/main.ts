@@ -24,6 +24,7 @@ function applyTheme(theme: Theme): void {
 
 async function boot(): Promise<void> {
   initLocale();
+  document.documentElement.lang = getLocale(); // before anything can fail: the failure screen is in this language too
   // Kept in memory too, so the choice survives a re-render when storage is blocked.
   let theme = savedTheme();
   applyTheme(theme);
@@ -34,6 +35,7 @@ async function boot(): Promise<void> {
   let page: Page = { kind: 'household' };
   let flash: { text: string; kind: NoticeKind } | null = null;
   let hatOn = false; const brandClicks: number[] = [];
+  let renderTurn = 0;
   const notices = h('div', { id: 'app-notices', 'aria-live': 'polite' });
   const isDirty = () => Boolean(root.querySelector('form[data-dirty="true"]'));
   window.addEventListener('beforeunload', event => { if (isDirty() || store.unsaved || document.querySelector('dialog[open]')) { event.preventDefault(); event.returnValue = ''; } });
@@ -79,7 +81,10 @@ async function boot(): Promise<void> {
   function render(): void {
     if (page.kind === 'cat' && !store.plan.cats.some(c => c.id === (page as { kind: 'cat'; id: string }).id)) page = { kind: 'household' };
     document.documentElement.lang = getLocale();
-    document.title = t('app.title');
+    // The household view carries the full title; the other views name themselves, so tabs and history entries can be told apart.
+    const view = page.kind === 'cat' ? store.plan.cats.find(c => c.id === (page as { kind: 'cat'; id: string }).id)!.name
+      : page.kind === 'foods' ? t('nav.foods') : page.kind === 'method' ? t('nav.method') : null;
+    document.title = view === null ? t('app.title') : `${view} – Purrtion`;
     document.querySelector('.skip-link')!.textContent = t('app.skip');
     const locale = getLocale();
     const languages = h('div', { class: 'switcher', role: 'group', 'aria-label': t('app.language') },
@@ -120,20 +125,26 @@ async function boot(): Promise<void> {
     // at the top of the main region, where the notices that report the result are read first.
     const hadFocus = root.contains(document.activeElement);
     root.replaceChildren(h('div', { class: 'app-shell' }, sidebar, h('div', { class: 'workspace' }, toolbar, main)));
-    // The live region is the same node on every render and is filled only once it is in the document, so screen readers announce the new notices.
-    notices.replaceChildren(...[storeNotice, shown ? notice(shown.text, shown.kind) : null].filter((n): n is HTMLElement => n !== null));
+    // The live region is the same node on every render. It goes into the document empty and is filled a frame later: a region that
+    // arrives already holding its text is generally not announced. Only the newest render fills it.
+    notices.replaceChildren();
+    const turn = ++renderTurn;
+    requestAnimationFrame(() => {
+      if (turn === renderTurn) notices.replaceChildren(...[storeNotice, shown ? notice(shown.text, shown.kind) : null].filter((n): n is HTMLElement => n !== null));
+    });
     if (hadFocus) main.focus({ preventScroll: true });
   }
   // Cross-tab sync: reload when nothing is being edited; otherwise warn that saving overwrites the other tab's change.
   const editing = () => isDirty() || Boolean(document.querySelector('dialog[open]'));
   function react(result: ReturnType<PlanStore['external']>): void {
     if (result === 'reloaded') { flash = { text: t('sync.updated'), kind: 'note' }; render(); }
-    else if (result === 'conflict' || result === 'unreadable') {
+    else if (result === 'conflict' || result === 'unreadable' || result === 'cleared') {
+      renderTurn += 1; // a fill still waiting for its frame would put an older notice back
       const box = root.querySelector('#app-notices');
-      box?.replaceChildren(notice(t(`store.${store.notice}` as UiKey), result === 'conflict' ? 'warning' : 'error'));
+      box?.replaceChildren(...(store.notice ? [notice(t(`store.${store.notice}` as UiKey), result === 'conflict' ? 'warning' : 'error')] : []));
     }
   }
-  window.addEventListener('storage', event => react(store.external(event.key, event.newValue, editing())));
+  window.addEventListener('storage', event => react(store.storageEvent(event.key, editing())));
   // A page restored from the back/forward cache gets no storage events: compare with what storage holds now.
   window.addEventListener('pageshow', event => { if (event.persisted) react(store.checkMissed(editing())); });
   render();

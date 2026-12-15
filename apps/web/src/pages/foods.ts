@@ -76,7 +76,8 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
     const source = formText(form, `${prefix}source`) as EnergySource, analysis = readAnalysis(type);
     if (source === 'analysis' && !analysis) throw new Error(t('analysis.required'));
     return { id, name: formText(form, `${prefix}name`), type,
-      energyPerUnit: energy === '' ? null : decimal(energy, t('food.energy'), 4), energyUnit: formText(form, `${prefix}unit`) as EnergyUnit,
+      // With the energy calculated from the analysis no declared value is stored (CALCULATIONS.md; as the Mac app), so a leftover entry cannot block Save.
+      energyPerUnit: source === 'analysis' || energy === '' ? null : decimal(energy, t('food.energy'), 4), energyUnit: formText(form, `${prefix}unit`) as EnergyUnit,
       energySource: source, completeness: formText(form, `${prefix}complete`) as Completeness,
       lifeStageClaim: formText(form, `${prefix}claim`) as LifeStageClaim, analysis, note: formText(form, `${prefix}note`).replace(/\r\n?/g, '\n') };
   }
@@ -93,7 +94,9 @@ function foodEditor(ctx: AppContext, food: Food | null): HTMLElement {
       refill(derived, h('p', { class: 'caption' }, t('analysis.invalid', { detail: errorText(err) }))); return;
     }
     const k = kcalPerGram(next);
-    effective.textContent = t('food.effective', { perGram: num(k, 4), per100: num(k * 100, 1) });
+    // The food's unit also shows the computed value (ENGINE.md §1), next to the two fixed forms.
+    effective.textContent = t('food.effective', { perGram: num(k, 4), per100: num(k * 100, 1) }) + (next.energyUnit === 'kcal/100g' ? ''
+      : ` ${t('food.effectiveUnit', { value: num(energyInUnit({ energyPerUnit: k * 100, energyUnit: 'kcal/100g' }, next.energyUnit), 1), unit: next.energyUnit })}`);
     const r = analyseFood(next);
     if (!r) { refill(derived, h('p', { class: 'caption' }, t('analysis.none'))); return; }
     const pct = (v: number) => `${num(v, 1)} %`;

@@ -147,8 +147,11 @@ def main() -> None:
                 csp = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content") or ""
                 assert "default-src 'self'" in csp and "frame-ancestors" not in csp, csp
 
-            # The bundled sample loads, whatever it contains.
-            expect(page.get_by_test_id("total-dry")).to_have_text(re.compile(r"^\d+ g$"))
+            # The bundled sample loads, whatever it contains: one amount per balance food. A household total is shown
+            # only when every cat gets the same balance food (grams of different foods are never added).
+            prepared = page.get_by_test_id("prepare").locator(".prepare-grams")
+            expect(prepared.first).to_have_text(re.compile(r"^\d+ g$"))
+            expect(page.get_by_test_id("total-dry")).to_have_count(1 if prepared.count() == 1 else 0)
             expect(page.locator("html")).to_have_attribute("lang", "en")
             # Testers can say which build they used and find where to report it.
             expect(page.locator(".page-footer")).to_contain_text(re.compile(r"Version \d+\.\d+\.\d+, build [0-9a-f]{7}"))

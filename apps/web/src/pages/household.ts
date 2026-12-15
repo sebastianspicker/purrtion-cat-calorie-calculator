@@ -22,12 +22,14 @@ export function household(ctx: AppContext): HTMLElement {
       h('div', { class: 'chip-row' }, chip(msg(`status.${r.estimate.status}`), `status-${r.estimate.status}`), r.estimate.status === 'refer' ? null : chip(t('home.target', { kcal: num(cat.targetKcal, 0) }))),
       button(t('home.open', { name: cat.name }), () => ctx.navigate({ kind: 'cat', id: cat.id }), 'button subtle bowl-open'));
   }));
-  const prepare = h('section', { class: 'section sticker prepare' }, h('h2', null, t('home.prepare')),
+  // One number for the household only when every cat gets the same balance food: grams of different foods are never added (CALCULATIONS.md).
+  const oneFood = result.totals.balanceByFood.length === 1;
+  const prepare = h('section', { class: 'section sticker prepare', 'data-testid': 'prepare' }, h('h2', null, t('home.prepare')),
     h('ul', { class: 'prepare-list' }, ...result.totals.balanceByFood.map(b => h('li', null,
       h('span', { class: 'prepare-food' }, foodName(b.foodId)), h('span', { class: 'prepare-grams' }, `${b.gramsRounded} g`)))),
-    h('p', { class: 'prepare-total' }, h('span', null, t('home.total')),
-      h('strong', { 'data-testid': 'total-dry' }, String(result.totals.balanceGramsRounded), h('span', { class: 'unit' }, ' g'))),
-    h('p', { class: 'caption' }, t('home.prepareHelp', { grams: num(result.totals.balanceGramsExact, 1) })));
+    oneFood ? h('p', { class: 'prepare-total' }, h('span', null, t('home.total')),
+      h('strong', { 'data-testid': 'total-dry' }, String(result.totals.balanceGramsRounded), h('span', { class: 'unit' }, ' g'))) : null,
+    h('p', { class: 'caption' }, oneFood ? t('home.prepareHelp', { grams: num(result.totals.balanceGramsExact, 1) }) : t('home.prepareHelpFoods')));
   const mealRows = plan.cats.flatMap(cat => cat.meals.map(meal => [cat.name, meal.label, foodName(meal.foodId), `${num(meal.grams, 1)} g`]));
   const meals = h('section', { class: 'section' }, h('h2', null, t('home.schedule')),
     mealRows.length ? table([t('home.col.cat'), t('home.col.meal'), t('home.col.food'), t('home.col.eaten')], mealRows, t('home.schedule'))

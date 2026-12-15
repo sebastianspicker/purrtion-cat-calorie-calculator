@@ -196,7 +196,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
 
   form.append(error, h('div', { class: 'form-actions sticky-actions' }, h('button', { class: 'button primary', type: 'submit' }, t('cat.save')),
     button(t('cat.discard'), () => {
-      if (!confirm(t('cat.discardConfirm'))) return;
+      // Discard re-reads the stored plan, which also drops a change that never reached storage (a refused save, made here or on another page): say so.
+      if (!confirm(t(ctx.store.unsaved ? 'cat.discardAllConfirm' : 'cat.discardConfirm'))) return;
       form.dataset.dirty = 'false';
       ctx.store.discardEdits(true);
       ctx.render();
@@ -288,7 +289,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const what = s.action === 'switch-to-maintenance'
       ? kcal === null ? t('suggest.toMaintainOnly') : t('suggest.toMaintain', { kcal: num(kcal, 0) })
       : t('suggest.newTarget', { kcal: num(kcal ?? 0, 0) });
-    if (!confirm(`${what}\n\n${vet ? t('suggest.confirmVet') : t('suggest.confirm')}`)) return;
+    // Without a kcal value only the goal changes: the target and its source stay, so nothing is said about them.
+    if (!confirm(kcal === null ? what : `${what}\n\n${vet ? t('suggest.confirmVet') : t('suggest.confirm')}`)) return;
     if (s.action === 'switch-to-maintenance') setValue(form, 'cat-goal', 'maintain');
     if (kcal !== null) { setValue(form, 'cat-target', String(kcal)); setValue(form, 'cat-target-source', 'provisional'); }
     dirty(); appliedTarget = kcal; useNote.textContent = t('use.appliedSuggestion'); update();
@@ -389,6 +391,10 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   markDirty(form);
   form.addEventListener('input', update); form.addEventListener('change', update);
   form.querySelector('[name="cat-ideal"]')!.addEventListener('change', renderLog);
+  // An emptied ideal weight hides the source choice; a weight typed afterwards is the user's own entry, not the estimate that was removed.
+  form.querySelector<HTMLInputElement>('[name="cat-ideal"]')!.addEventListener('input', event => {
+    if ((event.currentTarget as HTMLInputElement).value.trim() === '') setValue(form, 'cat-ideal-source', 'veterinarian');
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     try {

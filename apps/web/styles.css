@@ -103,7 +103,8 @@
 }
 
 * { box-sizing:border-box; }
-html { -webkit-text-size-adjust:100%; }
+/* Room for the sticky Save bar of the cat page (two rows of buttons on a narrow screen), so a field that takes focus is not scrolled beneath it. */
+html { -webkit-text-size-adjust:100%; scroll-padding-bottom:120px; }
 body {
   margin:0;
   color:var(--ink);
@@ -155,11 +156,12 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
 .nav-link {
   display:block; width:100%; text-align:left;
   padding:9px 12px; border:2px solid transparent; border-radius:12px;
-  background:none; color:var(--ink); font-size:14px; line-height:1.35;
+  background:none; color:var(--ink); font-size:14px; line-height:1.35; overflow-wrap:anywhere;
 }
 .nav-link:hover { background:var(--sakura-soft); }
 .nav-link.active { background:var(--sakura-soft); border-color:var(--outline); font-weight:650; box-shadow:var(--shadow); }
 .nav-cat { display:flex; align-items:center; gap:8px; }
+.nav-cat > span { min-width:0; }
 .nav-cat svg { flex:none; }
 .avatar-wrap { position:relative; display:inline-flex; flex:none; }
 .avatar-wrap .icon-badge { position:absolute; right:-3px; bottom:-2px; }
@@ -190,7 +192,8 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
 
 /* ---------- Type & headings ---------- */
 .page-heading { margin:0 0 22px; }
-.page-heading h1 { font-size:36px; line-height:1.15; margin:0 0 6px; letter-spacing:-.3px; }
+.page-heading h1 { font-size:36px; line-height:1.15; margin:0 0 6px; letter-spacing:-.3px; overflow-wrap:anywhere; }
+.cat-heading > div { min-width:0; }
 .page-heading p { margin:0; color:var(--muted); max-width:70ch; }
 .heading-with-action { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; }
 .cat-heading { display:flex; align-items:center; gap:14px; }
@@ -238,8 +241,9 @@ a { color:var(--sky-ink); text-underline-offset:3px; }
   background:var(--panel-soft); font-size:12.5px; font-weight:600; line-height:1.6; white-space:nowrap;
 }
 .status-ok { background:var(--matcha-soft); border-color:var(--matcha-ink); color:var(--matcha-ink); }
-.status-reference-only { background:var(--yolk-soft); border-color:var(--yolk-ink); color:var(--yolk-ink); }
-.status-needs-input { background:var(--sky-soft); border-color:var(--sky-ink); color:var(--sky-ink); }
+/* As in the Mac app: sky for a reference value (the colour of its notice), yolk where an answer is still missing. */
+.status-reference-only { background:var(--sky-soft); border-color:var(--sky-ink); color:var(--sky-ink); }
+.status-needs-input { background:var(--yolk-soft); border-color:var(--yolk-ink); color:var(--yolk-ink); }
 .status-refer { background:var(--alert-soft); border-color:var(--alert); color:var(--alert); }
 .equation-chip {
   display:inline-flex; flex-direction:column; gap:1px;
@@ -314,6 +318,10 @@ legend { font-weight:650; font-size:13.5px; padding:0; margin-bottom:6px; }
 .pill-wide span { font-family:inherit; font-weight:600; font-size:13px; }
 .pill input:checked + span { background:var(--sakura-ink); border-color:var(--sakura-ink); color:var(--on-accent); box-shadow:var(--shadow); }
 .pill input:focus-visible + span { outline:3px solid var(--focus); outline-offset:2px; }
+/* Forced colours drop backgrounds and shadows, which are all that marks the chosen score or picture. */
+@media (forced-colors:active) {
+  .pill input:checked + span, .icon-choice input:checked + span { forced-color-adjust:none; background:Highlight; border-color:Highlight; color:HighlightText; box-shadow:none; }
+}
 .bcs-scale { display:flex; justify-content:space-between; max-width:420px; color:var(--muted); font-size:12px; margin-top:4px; }
 .bcs-description { margin:8px 0 0; padding:8px 12px; border-left:4px solid var(--sakura); background:var(--sakura-soft); border-radius:0 12px 12px 0; font-size:14px; }
 
