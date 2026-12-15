@@ -278,3 +278,15 @@ test('browser store: an explicit discard after a refused save shows the other ta
   assert.equal(store.discardEdits(true), true);
   assert.equal(store.plan.cats[0].name, 'Saved in another tab'); assert.equal(store.notice, ''); assert.equal(store.unsaved, false);
 });
+test('browser store: checkMissed (a page restored from the back/forward cache) acts on a save it never saw, and only then', () => {
+  const map = storage({[KEY]: JSON.stringify(sample)}); const store = new PlanStore(sample);
+  assert.equal(store.checkMissed(false), 'ignored', 'storage holds what this tab last saw');
+  const other = structuredClone(sample); other.cats[0].name = 'Saved in another tab'; map.set(KEY, JSON.stringify(other));
+  assert.equal(store.checkMissed(false), 'reloaded'); assert.equal(store.plan.cats[0].name, 'Saved in another tab');
+  assert.equal(store.checkMissed(false), 'ignored', 'seen now');
+  const again = structuredClone(sample); again.cats[0].name = 'Saved again'; map.set(KEY, JSON.stringify(again));
+  assert.equal(store.checkMissed(true), 'conflict'); assert.equal(store.notice, 'external-conflict'); assert.equal(store.plan.cats[0].name, 'Saved in another tab');
+  map.set(KEY, 'broken'); assert.equal(store.checkMissed(false), 'unreadable');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Denied'); } });
+  assert.equal(store.checkMissed(false), 'ignored', 'unavailable storage');
+});

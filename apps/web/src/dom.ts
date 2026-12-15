@@ -92,8 +92,9 @@ export function decimal(value: string, label: string, maxDecimals: number): numb
   if (!Number.isFinite(number)) throw new Error(t('error.finite', { label }));
   return number;
 }
-/** Rounding up keeps a target taken from an estimate at or above the engine's floor. */
-export const wholeKcal = (kcal: number): number => Math.min(energyModel.limits.kcalMax, Math.max(energyModel.limits.kcalMin, Math.ceil(kcal)));
+/** Nearest whole kcal, the figure printed for the estimate; raised only when that falls below the engine's floor, so a target taken from an estimate is never under it. */
+export const wholeKcal = (kcal: number, floor: number | null = null): number =>
+  Math.min(energyModel.limits.kcalMax, Math.max(energyModel.limits.kcalMin, Math.max(Math.round(kcal), floor === null ? -Infinity : Math.ceil(floor))));
 export function formNumber(form: HTMLFormElement | HTMLElement, name: string, label: string, maxDecimals: number): number { return decimal(formText(form, name), label, maxDecimals); }
 /** Blank means "not entered" (null). */
 export function optionalNumber(form: HTMLFormElement | HTMLElement, name: string, label: string, maxDecimals: number): number | null {

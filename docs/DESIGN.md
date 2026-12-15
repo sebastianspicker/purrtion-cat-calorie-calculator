@@ -26,7 +26,7 @@ that could be medically misread.
 | `matcha` / `matcha-ink` | `#7CC49A` / `#2D7550` | `#7CC49A` / `#93DDB0` | ok, ideal condition |
 | `sky` / `sky-ink` | `#8DBDEB` / `#2C64A0` | `#8DBDEB` / `#A9CFF5` | estimate range, links, focus |
 | `yolk` / `yolk-ink` | `#F5CF6B` / `#7A5A00` | `#F5CF6B` / `#F5D57F` | warnings, notes |
-| `alert` | `#C8323F` | `#FF8C93` | floor line, errors, referral emphasis |
+| `alert` | `#C4303D` | `#FF8C93` | floor line, errors, referral emphasis |
 
 Every accent has a `-soft` background variant in `styles.css`. Text on any background must pass
 WCAG AA in both themes. Dark mode follows the system and can be overridden with `data-theme`.

@@ -1,10 +1,10 @@
 import { calculatePlan, defaultProfile, todayLocalISO, daysBetween, birthDateFromAge, energyModel,
-  type Cat, type CatIcon, type CatResult, type Goal, type Lifestyle, type MedicalFlag, type Neutered, type Plan, type ReproductionStatus, type Sex, type TargetSource } from '../../../packages/core/src/index.js';
+  type Cat, type CatIcon, type CatResult, type Goal, type Lifestyle, type MedicalFlag, type MuscleCondition, type Neutered, type Plan, type ReproductionStatus, type Sex, type TargetSource } from '../../../packages/core/src/index.js';
 import { h, fill, refill, button, field, selectField, radioGroup, checkbox, decimal, wholeKcal, errorText, newId, notice, formText } from './dom.js';
 import { t, num, type UiKey } from './i18n.js';
 import { avatar, catFace, type Expression } from './mascot.js';
 import { createEstimateView } from './estimate.js';
-import { bcsPicker, iconPicker, lifestyleChoices, medicalChecklist, readMedical, defaultBalanceFood, reproductionRelevant } from './pages/cat.js';
+import { bcsPicker, iconPicker, lifestyleChoices, mcsChoices, medicalChecklist, readMedical, defaultBalanceFood, reproductionRelevant } from './pages/cat.js';
 import type { AppContext } from './context.js';
 const limits = energyModel.limits;
 const kcalRange = { min: String(limits.kcalMin), max: String(limits.kcalMax) };
@@ -13,7 +13,7 @@ const kcalRange = { min: String(limits.kcalMin), max: String(limits.kcalMax) };
 export interface Answers {
   name: string; icon: CatIcon | null; sex: Sex;
   ageMode: 'birth' | 'approx' | 'unknown'; birthDate: string; years: string; months: string;
-  weight: string; neutered: Neutered; lifestyle: '' | Lifestyle; bcs: string;
+  weight: string; neutered: Neutered; lifestyle: '' | Lifestyle; bcs: string; mcs: '' | MuscleCondition;
   expectedAdult: string; repro: ReproductionStatus; litter: string; week: string;
   medical: MedicalFlag[]; endOfLife: boolean; goal: Goal;
   balanceFoodId: string; mealFoodId: string; mealGrams: string;
@@ -36,6 +36,8 @@ function ageMonths(a: Answers, asOf: string): number | null {
   return null;
 }
 const isKitten = (a: Answers, asOf: string) => { const months = ageMonths(a, asOf); return months !== null && months < energyModel.age.kittenMaxMonths; };
+/** The engine requires a muscle-condition score from this age; the step asks for it only then. */
+const asksMuscle = (a: Answers, asOf: string) => { const months = ageMonths(a, asOf); return months !== null && months / 12 >= energyModel.age.mcsRequiredMinYears; };
 const reproRelevant = (a: Answers) => reproductionRelevant(a.sex, a.neutered);
 /** Answers of a skipped step are never used. */
 const reproStatus = (a: Answers): ReproductionStatus => reproRelevant(a) ? a.repro : 'none';
@@ -54,7 +56,7 @@ export function openWizard(ctx: AppContext): void {
   const asOf = todayLocalISO();
   const plan = ctx.store.plan;
   const a: Answers = { name: '', icon: null, sex: 'unknown', ageMode: 'birth', birthDate: '', years: '', months: '', weight: '', neutered: 'unknown',
-    lifestyle: '', bcs: '', expectedAdult: '', repro: 'none', litter: '', week: '', medical: [], endOfLife: false, goal: 'maintain',
+    lifestyle: '', bcs: '', mcs: '', expectedAdult: '', repro: 'none', litter: '', week: '', medical: [], endOfLife: false, goal: 'maintain',
     balanceFoodId: defaultBalanceFood(ctx) ?? '', mealFoodId: '', mealGrams: '', outcome: 'estimate', ownKcal: '', ownSource: 'owner' };
   let touched = false;
   const foodChoices = plan.foods.map(f => [f.id, f.name] as const);
@@ -111,8 +113,9 @@ export function openWizard(ctx: AppContext): void {
       render: () => radioGroup(t('lifestyle.legend'), 'wiz-lifestyle', a.lifestyle, lifestyleChoices()),
       read: root => { a.lifestyle = formText(root, 'wiz-lifestyle') as Answers['lifestyle']; } },
     { id: 'bcs', title: 'wizard.bcs.title', bubble: 'wizard.bcs.bubble', expression: 'thinking',
-      render: () => h('div', null, bcsPicker('wiz-bcs', a.bcs ? Number(a.bcs) : null), h('p', { class: 'caption' }, t('wizard.bcs.help'))),
-      read: root => { a.bcs = formText(root, 'wiz-bcs'); } },
+      render: () => h('div', null, bcsPicker('wiz-bcs', a.bcs ? Number(a.bcs) : null), h('p', { class: 'caption' }, t('wizard.bcs.help')),
+        asksMuscle(a, asOf) ? selectField(t('mcs.label'), 'wiz-mcs', a.mcs, mcsChoices(), t('mcs.help')) : null),
+      read: root => { a.bcs = formText(root, 'wiz-bcs'); a.mcs = formText(root, 'wiz-mcs') as Answers['mcs']; } },
     { id: 'stage', title: 'wizard.stage.title', bubble: 'wizard.stage.bubble', expression: 'curious',
       skip: x => !isKitten(x, asOf) && !reproRelevant(x),
       render: () => {
@@ -175,7 +178,7 @@ export function openWizard(ctx: AppContext): void {
     const profile = { ...defaultProfile(), sex: a.sex, neutered: a.neutered,
       // An approximate age is stored as an estimated birth date so the cat keeps ageing.
       birthDate: a.ageMode === 'birth' && a.birthDate ? a.birthDate : a.ageMode === 'approx' && months !== null ? birthDateFromAge(months / 12, asOf) : null,
-      lifestyle: a.lifestyle || null, bcs: a.bcs ? Number(a.bcs) : null,
+      lifestyle: a.lifestyle || null, bcs: a.bcs ? Number(a.bcs) : null, mcs: asksMuscle(a, asOf) && a.mcs ? a.mcs : null,
       expectedAdultWeightKg: isKitten(a, asOf) && a.expectedAdult ? decimal(a.expectedAdult, t('weights.expectedAdult'), 3) : null,
       reproduction: { status: reproStatus(a),
         litterSize: reproStatus(a) === 'lactation' && a.litter ? wholeNumber(a.litter, t('repro.litter'), 1, 12) : null,
@@ -195,7 +198,7 @@ export function openWizard(ctx: AppContext): void {
   const probe = () => compute(Math.round(energyModel.mer.typical), 'provisional');
   // Only an ok estimate is offered as the starting target (parity with the Mac app).
   const usableStart = (r: CatResult) => r.estimate.status === 'ok' && r.estimate.startKcal !== null
-    ? wholeKcal(r.estimate.startKcal) : null;
+    ? wholeKcal(r.estimate.startKcal, r.estimate.floorKcal) : null;
   function chosenTarget(start: number | null): { kcal: number; source: TargetSource } | null {
     if (a.outcome === 'estimate' && start !== null) return { kcal: start, source: 'provisional' };
     if (a.outcome === 'own' && a.ownKcal) { const kcal = decimal(a.ownKcal, t('target.kcal'), 2); if (kcal >= limits.kcalMin && kcal <= limits.kcalMax) return { kcal, source: a.ownSource }; }
@@ -224,11 +227,13 @@ export function openWizard(ctx: AppContext): void {
       if (!target) { refill(portions, h('p', { class: 'caption' }, t('wizard.outcome.needTarget'))); return; }
       const final = compute(target.kcal, target.source).result;
       const balance = plan.foods.find(f => f.id === a.balanceFoodId)?.name ?? '';
+      // A referral shows grams only, as on the cat page: no kcal figure for a cat that needs a veterinarian first.
+      const refer = final.estimate.status === 'refer';
       refill(portions, h('h3', null, t('portions.title')),
         h('div', { class: 'portion-figure' }, h('span', { class: 'figure-number', 'data-testid': 'wizard-portion' }, String(final.balanceGramsRounded), h('span', { class: 'unit' }, ' g')),
           h('span', { class: 'figure-label' }, t('portions.balanceOf', { food: balance }))),
-        final.fixedGrams > 0 ? h('p', { class: 'caption' }, t('wizard.outcome.fixed', { grams: num(final.fixedGrams, 0), kcal: num(final.fixedKcal, 0) })) : null,
-        final.overBudgetKcal > 0 ? notice(t('portions.over', { kcal: num(final.overBudgetKcal, 0) }), 'error') : null);
+        final.fixedGrams > 0 ? h('p', { class: 'caption' }, refer ? `${t('portions.fixed')}: ${num(final.fixedGrams, 0)} g` : t('wizard.outcome.fixed', { grams: num(final.fixedGrams, 0), kcal: num(final.fixedKcal, 0) })) : null,
+        final.overBudgetKcal > 0 && !refer ? notice(t('portions.over', { kcal: num(final.overBudgetKcal, 0) }), 'error') : null);
     };
     box.addEventListener('input', refresh); box.addEventListener('change', refresh); refresh();
     serious = result.estimate.status === 'refer';
@@ -306,6 +311,8 @@ export function openWizard(ctx: AppContext): void {
   function close(): void { dialog.close(); dialog.remove(); }
   function tryClose(): void { if (!touched || confirm(t('wizard.cancelConfirm'))) { close(); if (ctx.store.discardEdits()) ctx.render(); } }
   dialog.addEventListener('cancel', event => { event.preventDefault(); tryClose(); });
+  // If the browser closes the dialog despite the cancelled event, it must not stay in the document (remove() twice is harmless).
+  dialog.addEventListener('close', () => dialog.remove());
   dialog.append(h('header', { class: 'wizard-head' }, progress, title), guide, content);
   document.body.append(dialog); dialog.showModal(); show();
 }

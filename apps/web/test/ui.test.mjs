@@ -63,14 +63,22 @@ test('build info: the built site names the package version, the git commit it wa
   else assert.equal(buildInfo.build, 'unknown');
   assert.match(reportUrl, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues$/);
 });
-test('wholeKcal rounds an estimate up so the saved target is not below the floor', () => {
+test('wholeKcal rounds to the printed figure and is raised only to stay at or above the floor', () => {
+  assert.equal(wholeKcal(145.31, 136.2), 145, 'nearest, the figure printed next to it');
+  assert.equal(wholeKcal(136.2, 136.2), 137, 'nearest would fall below the floor');
+  assert.equal(wholeKcal(140.435, 140.435), 141);
+  assert.equal(wholeKcal(189.5), 190); assert.equal(wholeKcal(189.4), 189, 'no floor: plain nearest');
+  assert.equal(wholeKcal(189.4, null), 189);
+  assert.equal(wholeKcal(0.2), 1); assert.equal(wholeKcal(5000, 100), 3000, 'clamped to the limits');
+});
+test('wholeKcal keeps a target taken from an estimate at or above the floor', () => {
   const plan = parsePlanJSON(readFileSync(new URL('../../../shared/default-plan.json', import.meta.url), 'utf8'));
   Object.assign(plan.cats[0], { weightKg: 6, goal: 'loss', targetSource: 'owner', profile: { ...plan.cats[0].profile, birthDate: '2020-01-01', approxAgeYears: null, neutered: 'yes',
     bcs: 7, mcs: 'normal', medical: [], endOfLife: false, idealWeightKg: 5, idealWeightSource: 'veterinarian', verifiedIntakeKcal: 150 } });
   const run = () => calculatePlan(plan, { asOf: '2026-11-02' }).cats[0];
   const { estimate } = run();
   assert.equal(estimate.startKcal, estimate.floorKcal); assert.ok(Math.abs(estimate.startKcal - 140.435) < 0.01);
-  plan.cats[0].targetKcal = wholeKcal(estimate.startKcal);
+  plan.cats[0].targetKcal = wholeKcal(estimate.startKcal, estimate.floorKcal);
   assert.equal(plan.cats[0].targetKcal, 141); assert.equal(run().estimate.comparison.belowFloor, false);
 });
 test('num prints values that round to zero as 0, not -0', () => {
@@ -96,8 +104,8 @@ test('wizard goals: loss only from BCS 6 up, gain only at BCS 4, kittens, reprod
   assert.deepEqual(goals({ bcs: '' }), ['maintain']);
   assert.deepEqual(goals({ bcs: '8', birthDate: '2026-06-01' }), ['maintain'], 'kitten');
   assert.deepEqual(goals({ bcs: '8', ageMode: 'approx', years: '', months: '4' }), ['maintain'], 'kitten by approximate age');
-  assert.deepEqual(goals({ bcs: '8', neutered: 'no', repro: 'pregnant' }), ['maintain'], 'reproduction');
-  assert.deepEqual(goals({ bcs: '8', sex: 'male', neutered: 'no', repro: 'pregnant' }), ['loss', 'maintain'], 'a male answer of a skipped step is ignored');
+  assert.deepEqual(goals({ bcs: '8', neutered: 'no', repro: 'gestation' }), ['maintain'], 'reproduction');
+  assert.deepEqual(goals({ bcs: '8', sex: 'male', neutered: 'no', repro: 'gestation' }), ['loss', 'maintain'], 'a male answer of a skipped step is ignored');
 });
 
 test('errorText: validation errors from the editors show a field label and a translated detail', () => {

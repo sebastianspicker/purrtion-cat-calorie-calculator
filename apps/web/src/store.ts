@@ -87,6 +87,12 @@ export class PlanStore {
     if (this.notice === 'external-conflict' || this.notice === 'save-conflict' || this.notice === 'external-unreadable' || this.notice === 'saved-unreadable' || this.notice === 'save-failed') this.notice = '';
     return 'reloaded';
   }
+  /** For a page restored from the back/forward cache, which gets no `storage` events: acts on what storage holds now if this tab has not seen it. */
+  checkMissed(dirty: boolean): ExternalResult {
+    let stored: string | null;
+    try { stored = localStorage.getItem(KEY); } catch { return 'ignored'; }
+    return stored === this.lastSeen ? 'ignored' : this.external(KEY, stored, dirty);
+  }
   /**
    * Throwing away unsaved edits after another tab saved: show that tab's plan. Returns whether it reloaded.
    * A refused save (`save-conflict`) is dropped only by an explicit Discard, not by leaving the page.

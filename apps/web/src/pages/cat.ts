@@ -51,7 +51,7 @@ const goalChoices = (): [Goal, string][] => [['loss', t('goal.loss')], ['maintai
 const sourceChoices = (): [TargetSource, string][] => [['provisional', t('source.provisional')], ['owner', t('source.owner')], ['veterinarian', t('source.veterinarian')]];
 const sexChoices = (): [Sex, string][] => [['unknown', t('sex.unknown')], ['female', t('sex.female')], ['male', t('sex.male')]];
 const neuterChoices = (): [Neutered, string][] => [['unknown', t('neutered.unknown')], ['yes', t('neutered.yes')], ['no', t('neutered.no')]];
-const mcsChoices = (): [string, string][] => [['', t('mcs.none')], ['normal', t('mcs.normal')], ['mild', t('mcs.mild')], ['moderate', t('mcs.moderate')], ['severe', t('mcs.severe')]];
+export const mcsChoices = (): [string, string][] => [['', t('mcs.none')], ['normal', t('mcs.normal')], ['mild', t('mcs.mild')], ['moderate', t('mcs.moderate')], ['severe', t('mcs.severe')]];
 const reproChoices = (): [ReproductionStatus, string][] => [['none', t('repro.none')], ['gestation', t('repro.gestation')], ['lactation', t('repro.lactation')]];
 const integerChoices = (max: number, empty: string): [string, string][] => [['', empty], ...Array.from({ length: max }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])];
 
@@ -267,7 +267,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   }
   function useEstimate(): void {
     const e = current?.result.estimate; if (!e || e.startKcal === null || !current) return;
-    const kcal = wholeKcal(e.startKcal);
+    const kcal = wholeKcal(e.startKcal, e.floorKcal);
     const vet = vetTarget();
     // With the weight-loss equation on a BCS-estimated ideal weight, that ideal weight is stored too (source: estimate).
     const storeIbw = e.equation === 'weight-loss-aaha' && e.idealWeight?.source === 'bcs-estimate' ? Math.round(e.idealWeight.kg * 100) / 100 : null;
@@ -282,7 +282,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   function applySuggestion(): void {
     const s = current?.result.trend.suggestion; if (!s || !current) return;
     const vet = vetTarget();
-    const kcal = s.suggestedKcal === null ? null : wholeKcal(s.suggestedKcal);
+    const kcal = s.suggestedKcal === null ? null : wholeKcal(s.suggestedKcal, current.result.estimate.floorKcal);
     const what = s.action === 'switch-to-maintenance'
       ? kcal === null ? t('suggest.toMaintainOnly') : t('suggest.toMaintain', { kcal: num(kcal, 0) })
       : t('suggest.newTarget', { kcal: num(kcal ?? 0, 0) });
@@ -303,12 +303,13 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
         h('dt', null, t('trend.rate')), h('dd', null, tr.ratePercentPerWeek === null ? t('trend.notEnough') : t('trend.ratePercent', { value: num(tr.ratePercentPerWeek, 2) })),
         h('dt', null, t('trend.change')), h('dd', null, tr.change28dPercent === null ? t('trend.notEnough') : t('trend.percent', { value: num(tr.change28dPercent, 1) })),
         h('dt', null, t('trend.cadence')), h('dd', null, t('trend.every', { days: String(tr.nextWeighInDays) })),
-        h('dt', null, t('trend.next')), h('dd', { 'data-testid': 'next-weigh-in' }, due === null ? t('trend.nextNow') : due <= 0 ? t('trend.due') : t('trend.inDays', { days: String(due) }))),
+        h('dt', null, t('trend.next')), h('dd', { 'data-testid': 'next-weigh-in' }, due === null ? t('trend.nextNow') : due <= 0 ? t('trend.due') : due === 1 ? t('trend.inOneDay') : t('trend.inDays', { days: String(due) }))),
       stale ? notice(t('trend.stale', { date: dateText(stale) }), 'warning') : null,
       s ? h('div', { class: `suggestion action-${s.action}` }, h('p', null, h('strong', null, msg(`action.${s.action}`)), ' ', msg(`reason.${s.reason}`)),
-        s.suggestedKcal !== null ? h('p', null, t('suggest.kcal', { kcal: num(wholeKcal(s.suggestedKcal), 0) })) : null,
+        s.suggestedKcal !== null ? h('p', null, t('suggest.kcal', { kcal: num(wholeKcal(s.suggestedKcal, result.estimate.floorKcal), 0) })) : null,
         applicable ? button(t('suggest.apply'), applySuggestion, 'button') : null)
-        : h('p', { class: 'caption' }, result.estimate.status === 'ok' ? t('trend.noSuggestionData') : t('trend.noSuggestionStatus')));
+        // Kittens have an ok estimate but never get suggestions (the engine suggests for adults and seniors only): the weigh-in span would not help them.
+        : h('p', { class: 'caption' }, result.estimate.status === 'ok' && (result.estimate.stage === 'adult' || result.estimate.stage === 'senior') ? t('trend.noSuggestionData') : t('trend.noSuggestionStatus')));
   }
   function renderNutrition(result: CatResult): void {
     const n = result.nutrition;
@@ -368,7 +369,7 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
       // Only an ok estimate is offered as a target; reference-only figures stay with the veterinarian (parity with the Mac app).
       const e = result.estimate, usable = e.status === 'ok' && e.startKcal !== null;
       useButton.disabled = !usable;
-      useButton.textContent = usable ? t('use.buttonKcal', { kcal: num(wholeKcal(e.startKcal!), 0) }) : t('use.button');
+      useButton.textContent = usable ? t('use.buttonKcal', { kcal: num(wholeKcal(e.startKcal!, e.floorKcal), 0) }) : t('use.button');
       useButton.title = usable ? '' : t('use.disabled');
       renderPortions(c, result); renderNutrition(result); renderTrend(result);
     } catch (err) {

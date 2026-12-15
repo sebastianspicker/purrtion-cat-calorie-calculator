@@ -20,7 +20,7 @@ export function weightChart(entries: WeightEntry[], idealKg: number | null): HTM
     s('line', { x1: L, y1: y(v), x2: W - R, y2: y(v), class: 'chart-grid' }),
     s('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'chart-label' }, num(v, 2)));
   parts.push(s('text', { x: 4, y: T + 2, class: 'chart-unit', 'dominant-baseline': 'hanging' }, 'kg'));
-  const ticks = span < 1 ? [first.date] : [first.date, last.date];
+  const ticks = first.date === last.date ? [first.date] : [first.date, last.date];
   if (sorted.length > 2) { const mid = sorted[Math.floor(sorted.length / 2)]!.date; if (!ticks.includes(mid)) ticks.splice(1, 0, mid); }
   for (const [i, date] of ticks.entries()) parts.push(
     s('line', { x1: x(date), y1: H - B, x2: x(date), y2: H - B + 5, class: 'chart-axis' }),

@@ -12,13 +12,14 @@ export function household(ctx: AppContext): HTMLElement {
   const foodName = (id: string) => plan.foods.find(f => f.id === id)?.name ?? id;
   const bowls = h('section', { class: 'bowls', 'aria-label': t('home.bowls') }, ...plan.cats.map(cat => {
     const r = result.cats.find(c => c.id === cat.id)!;
-    const fixed = cat.meals.length ? t('home.fixedSummary', { count: String(cat.meals.length), grams: num(r.fixedGrams, 0) }) : t('home.noFixed');
+    const fixed = cat.meals.length === 1 ? t('home.fixedSummaryOne', { grams: num(r.fixedGrams, 0) })
+      : cat.meals.length ? t('home.fixedSummary', { count: String(cat.meals.length), grams: num(r.fixedGrams, 0) }) : t('home.noFixed');
     return h('article', { class: 'bowl sticker' },
       h('header', { class: 'bowl-head' }, avatar(cat.id, 44, cat.icon), h('h2', null, cat.name)),
       h('p', { class: 'bowl-number' }, h('span', { 'data-testid': `dry-${cat.id}` }, String(r.balanceGramsRounded), h('span', { class: 'unit' }, ' g'))),
       h('p', { class: 'bowl-food' }, foodName(r.balanceFoodId)),
       h('p', { class: 'bowl-fixed' }, fixed),
-      h('div', { class: 'chip-row' }, chip(msg(`status.${r.estimate.status}`), `status-${r.estimate.status}`), chip(t('home.target', { kcal: num(cat.targetKcal, 0) }))),
+      h('div', { class: 'chip-row' }, chip(msg(`status.${r.estimate.status}`), `status-${r.estimate.status}`), r.estimate.status === 'refer' ? null : chip(t('home.target', { kcal: num(cat.targetKcal, 0) }))),
       button(t('home.open', { name: cat.name }), () => ctx.navigate({ kind: 'cat', id: cat.id }), 'button subtle bowl-open'));
   }));
   const prepare = h('section', { class: 'section sticker prepare' }, h('h2', null, t('home.prepare')),

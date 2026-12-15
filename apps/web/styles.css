@@ -37,7 +37,7 @@
   --yolk:#F5CF6B;
   --yolk-soft:#FDF3D6;
   --yolk-ink:#7A5A00;
-  --alert:#C8323F;
+  --alert:#C4303D;
   --alert-soft:#FBE6E8;
   --outline:rgba(43,37,65,.85);
   --shadow:3px 3px 0 rgba(43,37,65,.18);
@@ -518,7 +518,7 @@ tbody th { font-weight:600; }
 /* ---------- Print: the household plan in black and white ---------- */
 @media print {
   body { background:#fff; color:#000; font-size:11pt; }
-  :root, :root[data-theme=dark] { --ink:#000; --muted:#333; --panel:#fff; --panel-soft:#fff; --line:#999; --outline:#000; --sakura-ink:#000; --sky-ink:#000; --matcha-ink:#000; --yolk-ink:#000; --alert:#000; --sakura-soft:#fff; --sky-soft:#fff; --matcha-soft:#fff; --yolk-soft:#fff; --alert-soft:#fff; color-scheme:light; }
+  :root, :root:not([data-theme=light]), :root[data-theme=dark] { --ink:#000; --muted:#333; --panel:#fff; --panel-soft:#fff; --line:#999; --outline:#000; --sakura-ink:#000; --sky-ink:#000; --matcha-ink:#000; --yolk-ink:#000; --alert:#000; --sakura-soft:#fff; --sky-soft:#fff; --matcha-soft:#fff; --yolk-soft:#fff; --alert-soft:#fff; color-scheme:light; }
   .no-print, button, .toolbar, .sidebar, .page-footer, .activity-editor, .skip-link, #app-notices { display:none !important; }
   .app-shell { display:block; }
   .main-content { padding:0; max-width:none; }

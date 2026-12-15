@@ -24,6 +24,7 @@ test('dev server serves the site and nothing outside dist/web', async () => {
   const server = serve();
   await once(server, 'listening');
   const link = fileURLToPath(new URL('../../../dist/web/escape.json', import.meta.url));
+  try { unlinkSync(link); } catch { /* no leftover link from an interrupted run */ }
   symlinkSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), link);
   try {
     const port = server.address().port;
