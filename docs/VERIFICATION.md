@@ -616,8 +616,9 @@ those and none was found, but the first workflow run will be the first run on th
 | `npm run build` | "Website built in dist/web" |
 | `python tests/browser_smoke.py` (Chromium) | PASS |
 | `python tests/browser_smoke.py --engine webkit` | PASS |
+| `CONFIGURATION=release ./script/build_and_run.sh --build-only` (on `e5bac2a`, which adds only this record; default build system) | "Build complete!", `Info.plist: OK`, app staged with build id `e5bac2a` |
 
-Both runs went through every step, including the two changed ones: the birth-date limit asserted
+Both browser runs went through every step, including the two changed ones: the birth-date limit asserted
 as an attribute, and the guided setup given the birth date 0020-05-01, which it refused with the
 translated message and then carried on from. The steps that touch other changed code (the energy
 field switched off while a food's source is the analysis, the weigh-in date that follows today
