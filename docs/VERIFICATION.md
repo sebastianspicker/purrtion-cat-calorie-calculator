@@ -609,14 +609,22 @@ The Node suite ran on Node 26 and the Python tests on Python 3.15, the versions 
 Mac; the workflows use Node 22 and Python 3.12. The code was searched for syntax newer than
 those and none was found, but the first workflow run will be the first run on them.
 
+### Run by the owner after the merge (2026-12-15, commit `2a12585`, macOS, outside the sandbox)
+
+| Command | Result |
+| --- | --- |
+| `npm run build` | "Website built in dist/web" |
+| `python tests/browser_smoke.py` (Chromium) | PASS |
+| `python tests/browser_smoke.py --engine webkit` | PASS |
+
+Both runs went through every step, including the two changed ones: the birth-date limit asserted
+as an attribute, and the guided setup given the birth date 0020-05-01, which it refused with the
+translated message and then carried on from. The steps that touch other changed code (the energy
+field switched off while a food's source is the analysis, the weigh-in date that follows today
+until it is set) passed as well.
+
 ### Not run
 
-- **`tests/browser_smoke.py`** (no browser in the sandbox). Two steps changed: the birth-date
-  limit is asserted as an attribute, and the guided setup is given the birth date 0020-05-01 and
-  must refuse it with the translated message and then carry on. Other steps touch changed code:
-  the energy field is switched off while a food's source is the analysis, the weigh-in date
-  follows today until it is set, and chart and ruler have larger labels. It needs a run in
-  Chromium and WebKit before the Pages deploy, which runs it first.
 - **The Mac app itself.** None of this round's Mac changes can be covered by a unit test except
   the meal numbering; the checklist in the handoff note lists what to look at.
 - **The workflows on GitHub**, a build with Swift 6.1, Firefox, and WebKit on Linux: as before.
