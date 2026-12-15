@@ -46,7 +46,7 @@ Analysis (percent **as fed**, the EU "analytical constituents" declaration):
 | Field | Type | Rules |
 | --- | --- | --- |
 | `protein`, `fat`, `fibre`, `ash` | number | 0–100 |
-| `moisture` | number \| null | 0–100. `null` allowed only for `type = dry` (EU labels need not declare moisture ≤ 14 %); the engine then assumes `defaults.assumedDryMoisture` (8) and emits `assumed-moisture` |
+| `moisture` | number \| null | 0–100. `null` allowed only for `type = dry` (EU labels need not declare moisture ≤ 14 %); the engine then assumes `food.assumedDryMoisture` (8) and emits `assumed-moisture` |
 | `kind` | `prepared` \| `fresh` | `fresh` = raw/fresh meat products (BARF), uses the fresh-food equation |
 
 Validation: the sum of the five constituents (with assumed moisture) ≤ 100 (tolerance 1e-9).
@@ -69,7 +69,8 @@ As v1, but `foodId` may reference **any** food (wet or dry). Grams are the amoun
 **Current weight.** The engine always uses `cat.weightKg` as $\mathrm{BW}$; it never reads the
 weight log for the current weight. The UI keeps `weightKg` in sync with the newest weigh-in:
 when the owner adds or edits a weight-log entry whose date is on or after the date of every
-other entry, the UI sets `weightKg` to that entry's `weightKg`. Editing `weightKg` directly does
+other entry, the UI sets `weightKg` to that entry's `weightKg`, and `profile.bcs` to its BCS when
+it has one. Editing `weightKg` directly does
 not create a log entry. Removing the newest weigh-in makes the newest remaining entry current
 again (its weight, and its BCS when it has one); removing the last entry leaves the current
 weight unchanged. Entries dated after today (for example an imported typo) are ignored here,
@@ -91,7 +92,7 @@ Profile:
 | `idealWeightKg` | number \| null | 0.1–40. A stored ideal weight, either entered by the veterinarian or an adopted estimate (see `idealWeightSource`). When set it is used as-is (§3.2 step 5) |
 | `idealWeightSource` | `veterinarian` \| `estimate` \| null | null if and only if `idealWeightKg` is null. A non-null source with a null `idealWeightKg` is a validation error. A non-null `idealWeightKg` with a missing or null source is decoded as `veterinarian` (documents written before this field existed) |
 | `expectedAdultWeightKg` | number \| null | 0.1–40, kittens |
-| `reproduction` | `{ status: none \| gestation \| lactation, litterSize: int 1–12 \| null, lactationWeek: int 1–12 \| null, preBreedingWeightKg: number \| null }` | |
+| `reproduction` | `{ status: none \| gestation \| lactation, litterSize: int 1–12 \| null, lactationWeek: int 1–12 \| null, preBreedingWeightKg: number \| null }` | `preBreedingWeightKg` 0.1–40 |
 | `medical` | MedicalFlag[] | unique values |
 | `endOfLife` | boolean | |
 | `verifiedIntakeKcal` | number \| null | 1–3000, measured intake of a weight-stable cat |
@@ -225,7 +226,9 @@ Weight used (D2), for the goals maintain and gain and for the "as maintain" fall
 
 $$W = \begin{cases} \mathrm{IBW} & \text{if } \mathrm{IBW} < \mathrm{BW} \\ \mathrm{BW} & \text{otherwise} \end{cases}$$
 
-whatever the IBW source. Weight loss uses $\mathrm{IBW}$ (below).
+whatever the IBW source. Weight loss uses $\mathrm{IBW}$ (below), and so does the suggestion
+`switch-to-maintenance` (§6), which is the one place where a maintenance value is computed at
+$\mathrm{IBW}$ even when $\mathrm{IBW} \ge \mathrm{BW}$.
 
 Floor, for every adult/senior equation:
 
@@ -242,9 +245,12 @@ $$\text{floor} = 0.6 \times \mathrm{RER}(\mathrm{IBW})$$
 - $h = 1.15$, or $1.25$ at ≥ 12 completed years (note `senior-wider-range`, added whenever the
   maintain row is used at that age).
 - Maintain start: $\max\big(\text{floor}, \min(\mathrm{MER}(k, W),\ 1.4 \times \mathrm{RER}(\mathrm{BW}))\big)$;
-  note `clamped-high` when $\mathrm{MER}(k, W) > 1.4 \times \mathrm{RER}(\mathrm{BW})$ (D7). The cap
-  can bind only for very small active cats: $100\,w^{0.67} > 1.4 \times 70\,w^{0.75}$ only for
-  $w < 0.98^{-12.5} = 1.29$ kg.
+  note `clamped-high` when $\mathrm{MER}(k, W) > 1.4 \times \mathrm{RER}(\mathrm{BW})$ (D7). In the
+  estimate, where $W \le \mathrm{BW}$, the cap can bind only for very small active cats:
+  $100\,w^{0.67} > 1.4 \times 70\,w^{0.75}$ only for $w < 0.98^{-12.5} = 1.29$ kg. In the
+  `switch-to-maintenance` suggestion (§6), where $W = \mathrm{IBW}$ can lie above $\mathrm{BW}$, it
+  can bind at ordinary weights too, once the stored ideal weight is far enough above the current
+  one.
 - The floor is applied after the maintenance cap and takes precedence if the bounds conflict (for example an unusually high stored IBW). This is an app policy, not a clinically validated maintenance/gain rule.
 - The gain row has no upper cap.
 - Maintain (the goal itself, not a fallback) with effective BCS ≥ 6 adds note `overweight-consider-loss`.
@@ -370,8 +376,10 @@ FoodAnalysisResult:
 - `nfe`.
 - Dry-matter values for each constituent: $x / (100 - M) \times 100$.
 - `proteinGPer1000kcal` $= P / \mathrm{ME}_4 \times 1000$, `fatGPer1000kcal` $= F / \mathrm{ME}_4 \times 1000$.
-- `carbGPer100kcal` $= \mathrm{NFE} / \mathrm{ME}_4 \times 100$, labelled "g carbohydrate per 100 kcal
-  metabolisable energy (4-step)".
+- `carbGPer100kcal` $= \mathrm{NFE} / \mathrm{ME}_4 \times 100$: g carbohydrate per 100 kcal of the
+  4-step metabolisable energy, the same basis as the two values above. The apps label it
+  "Carbohydrate per 100 kcal". It does not follow from the carbohydrate share below, which is a
+  share of the Atwater energy.
 - `energySharePercent`: shares of protein, fat and carbohydrate in percent of $\mathrm{ME}_a$
   (Atwater terms normalised to 100; all three are 0 when $\mathrm{ME}_a = 0$):
   $$\text{protein} = \frac{3.5P}{\mathrm{ME}_a} \times 100 \qquad \text{fat} = \frac{8.5F}{\mathrm{ME}_a} \times 100 \qquad \text{carbohydrate} = \frac{3.5\,\mathrm{NFE}}{\mathrm{ME}_a} \times 100$$
@@ -463,7 +471,7 @@ $r$ exists. Otherwise `suggestion` is null.
 
 | Goal | Condition | action | reason | suggestedKcal |
 | --- | --- | --- | --- | --- |
-| loss | latest ≤ IBW | `switch-to-maintenance` | `ideal-weight-reached` | maintain start at $W = \mathrm{IBW}$ (§3.3, same clamps) |
+| loss | latest ≤ IBW | `switch-to-maintenance` | `ideal-weight-reached` | maintain start at $W = \mathrm{IBW}$ (§3.3, same clamps), also when $\mathrm{IBW} > \mathrm{BW}$ (note below) |
 | loss | $r < -2$ | `increase` | `loss-too-fast` | increase |
 | loss | $-2 \le r \le -0.5$ | `none` | `on-track` | null |
 | loss | $-0.5 < r \le -0.25$ | `hold` | `slow-recheck-2-weeks` | null |
@@ -477,6 +485,15 @@ $r$ exists. Otherwise `suggestion` is null.
 | gain | $r > 1$ | `decrease` | `gain-too-fast` | decrease |
 | gain | $r \le 0$, span ≥ 21 days | `increase` | `not-gaining` | increase |
 | gain | otherwise | `none` | `on-track` | null |
+
+**`switch-to-maintenance` and the estimate after the switch.** The suggested value is computed at
+$W = \mathrm{IBW}$. Once the goal is `maintain`, the estimate uses $W$ as in §3.3: $\mathrm{BW}$
+when $\mathrm{IBW} \ge \mathrm{BW}$. For a cat that has dropped below its stored ideal weight
+the two therefore differ: at 4.0 kg with a stored ideal weight of 4.4 kg (neutered, lifestyle
+not set) the suggestion is 202.38 kcal and the maintenance estimate after the switch is 189.86 kcal.
+The suggestion feeds for the ideal weight, the estimate for the current one. Which of the two
+should hold here is a clinical choice left to the veterinary review; both engines follow the
+table.
 
 Because of the stop $r < -3$, the `loss-too-fast` row is reached only for $-3 \le r < -2$.
 
@@ -568,7 +585,8 @@ Notes:
 - v2 documents without `idealWeightSource`: `veterinarian` if `idealWeightKg` is non-null, else null.
 - Foods get `analysis` null and `lifeStageClaim` unknown.
 - Browser: read `purrtion.plan.v2`, falling back to `purrtion.plan.v1` (migrate, never delete the v1 key).
-- Mac: before the first v2 write over a v1 file, copy it to `plan-v1-backup.json`.
+- Mac: before the first v2 write over a v1 file, copy it to `plan-v1-backup.json` (to
+  `plan-v1-backup-<time>.json` when that name is taken; an existing backup is never overwritten).
 
 **Text saved by older builds.** Until 2026-12-15 the validators accepted C1 control characters
 (U+0080–U+009F) and the line and paragraph separators (U+2028, U+2029) in names, labels and notes.

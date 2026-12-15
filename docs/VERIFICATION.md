@@ -173,6 +173,8 @@ The run did not test downloads or OS print dialogs.
 - The website's file download (Export JSON, Export CSV, the two backup exports): the unit tests
   cover the exported text, and no automated test clicks the buttons. ALPHA.md names Export JSON
   as the way to back up a plan, so it is worth one check by hand before the first release.
+- The test suites on the workflows' Node 22 and Python 3.12: every recorded local run used newer
+  versions (Node 26, Python 3.15).
 - Accessibility: no screen-reader or full audit, on either platform.
 - The offline and sync features do not exist (see [ROADMAP.md](ROADMAP.md)).
 
@@ -500,3 +502,145 @@ frame after a render.
 - Still untested: the life-stage labels at 1 and 7 years, the first day after neutering, lactation
   week 3, and the delete guard of `build_and_run.sh`. The golden cases have no generator in
   the repository: a change to their expected values can only be checked against the engines.
+
+## Audit round 4 — 2026-12-15
+
+Scope: a fourth read of the whole repository in ten read-only slices, cut differently again (the
+round-3 changes re-read for regressions, in two slices; ENGINE.md traced sentence by sentence
+into both engines; the website's and the Mac app's flows that round 3 did not trace: guided
+setup, quick add, activities, import and export, menus and quit; a security review of the whole
+repository; dates, time zones, number input and output; whole plans at the validator's limits
+and what happens to references when something is deleted; the visual layer against DESIGN.md,
+with contrast computed; a dry read of the GitHub workflows and of every instruction in the
+docs), the fixes for its findings on branch `audit/2026-12-15-round4`, and two review passes
+over those fixes. Base: `512c36e`.
+
+### What it found
+
+No difference between the engines, no number in ENGINE.md that differs from
+`shared/energy-model.json`, and no vulnerability: no plan text reaches markup, a URL or a style;
+a crafted import cannot pollute prototypes; the scripts' delete and path guards hold; the
+workflows give a fork no token. About 85 hand-built plans at the limits and 20,000 random ones
+went through validation and calculation without an error, a NaN or a negative amount, and the
+date functions gave the same results under six time zones. The defects, about 50, none of them
+serious, were again in the layers around the engine:
+
+- **Website backups on import and reset.** The copy kept before an import or reset was this
+  tab's view of storage, not what storage held: if another tab had saved in between, its plan was
+  replaced without a copy, or unreadable text went under the key for the previous plan, where the
+  next import erased it. And when the import's own write failed (the import limit is above a
+  browser's usual quota), the earlier backup had already been overwritten with a copy of the
+  plan that was still stored. The copy is now taken from storage at that moment, filed by
+  whether it can be read, and put back if the write fails.
+- **The guided setup on the website could lock up.** A date field holds a year such as 0020
+  while the year is being typed. The age step stored it and then failed with the engine's English
+  error; after that every Next and Back failed before doing anything, and only Cancel worked. The
+  same English text appeared in the cat form for the birth date, the neuter date and the weigh-in
+  date. All four are now checked first and refused in the user's language.
+- **The CSV export could show a start below the floor.** "Estimate start" was rounded to the
+  nearest whole kcal, 1 kcal less than both apps show when the start sits on a fractional floor
+  (3.5 kg, weight loss: file 100, screen 101, floor 100.06). Both engines now write the figure
+  the apps print. The floor in the ruler's legend is rounded up for the same reason, in both
+  apps: the whole number shown there must itself pass as a target.
+- **A weigh-in could be dated yesterday.** The date field showed the day the page or window was
+  opened and was never brought up to date; an entry added after midnight was stored on the old
+  day without a prompt. On both apps the field now follows today until the user sets a date.
+- **The Mac household card added the fixed-meal grams of different foods into one figure**
+  (350 g of three wet foods in the example), the mix-up round 3 removed for the balance food.
+  The row is gone.
+- **Mac: unparsed text could still be dropped without a question.** Round 3 stopped the switch
+  between Plan and Weight log while a number field held text that is not a number, but the
+  sidebar and Quit still did not ask. They now do, in the cat editor and in the Foods and
+  Activities sheets.
+- **Source archive.** A copy of the source inside another repository, with no repository of its
+  own, was packaged with every file in it; and the script refused to run when the repository's
+  path was spelled with different capitals than on disk. It now asks git where the folder lies
+  in its work tree, and refuses a folder that is not at the top.
+- **Dark mode.** The cat icons in the picker are drawn in fixed colours with a dark outline and
+  disappeared on the dark tile (contrast 1.05:1), in both apps. They now sit on a white disc, as
+  on the avatar.
+- **Specification.** ENGINE.md contradicted itself about the weight used by the suggestion
+  "switch to maintenance" (see "Left open"); it named a key that does not exist
+  (`defaults.assumedDryMoisture`), did not say that a new weigh-in also sets the body condition
+  score, and described a label the apps do not use.
+
+Also fixed. Website: recovery mode stayed on, and every save stayed refused, after the unreadable
+data had been removed from storage; "export it under How it works" could not be followed on that page until it was
+left and reopened; the guided setup kept the plan it opened with after another tab deleted a
+food it had chosen, and failed with an English validator text; a pasted number with a space
+around it was refused by the browser although the app accepts it; changing a food's energy unit
+and back changed a typed whole number by 0.0001 (351 kJ/100 g became 350.9999); leftover text in
+the energy field blocked Save although the energy came from the analysis; the weight chart's
+axis could go below 0 kg and its date labels could overlap or read the same across a year; the
+labels of chart and ruler shrank to under 8 px on a phone; a printed household plan cut off the
+activities table after a few cats, and a printed cat page showed an empty box; the disabled
+"Add a cat" button at the cat limit looked enabled; the nutrient check said an analysis was
+missing when the foods supplied no energy; the no-JavaScript text is now in both languages.
+Mac: the guided setup gave no reason when a typed target was out of range, accepted a name that
+is too long until the summary, never went back to the estimate after a forced "own target",
+numbered a meal with a number already in use, and rounded an out-of-range weight so that it
+read as in range; quick add offered "provisional estimate" as the source of a typed target; the
+food editor could put back a computed energy value that was no longer current, converted the
+last valid number when the unit changed under unparsable text, and turned an entered moisture of
+0 % into "not entered" on a switch to dry food; the floor label of the ruler ran through its
+line in German; the quit prompt in recovery mode did not mention an unfinished sheet. Both
+apps: the overweight note claimed the estimate always uses the estimated ideal weight.
+Workflows: one step of the browser test depended on how an engine validates date fields and
+would probably have failed in WebKit on Linux, which gates the Pages deploy; it now checks the
+attribute. Docs: the release steps did not say to tag before building; SECURITY.md did not
+list the second name of the v1 backup; DESIGN.md did not say where the two apps differ.
+
+### Executed on the final state of the branch
+
+| Command | Result |
+| --- | --- |
+| `npm run check` | exit 0; 479 Node tests pass |
+| `swift test --disable-sandbox --build-system native` | exit 0; 149 tests, 0 failures |
+| `SWIFT_BUILD_FLAGS="--disable-sandbox --build-system native" CONFIGURATION=release ./script/build_and_run.sh --build-only` | exit 0; the staged app passes `codesign --verify --deep --strict` |
+| `python3 tests/test_source_archive.py` | OK, 4 tests |
+| `python3 -m py_compile tests/browser_smoke.py` | exit 0 |
+| `git diff --check` | exit 0 |
+
+The Swift commands ran with `CLANG_MODULE_CACHE_PATH` and `SWIFTPM_MODULECACHE_OVERRIDE` pointing
+into the sandbox's temporary folder, as in round 3. Each new test was read against the code
+before its fix by a reviewer; none of them would pass there.
+
+The Node suite ran on Node 26 and the Python tests on Python 3.15, the versions on the owner's
+Mac; the workflows use Node 22 and Python 3.12. The code was searched for syntax newer than
+those and none was found, but the first workflow run will be the first run on them.
+
+### Not run
+
+- **`tests/browser_smoke.py`** (no browser in the sandbox). Two steps changed: the birth-date
+  limit is asserted as an attribute, and the guided setup is given the birth date 0020-05-01 and
+  must refuse it with the translated message and then carry on. Other steps touch changed code:
+  the energy field is switched off while a food's source is the analysis, the weigh-in date
+  follows today until it is set, and chart and ruler have larger labels. It needs a run in
+  Chromium and WebKit before the Pages deploy, which runs it first.
+- **The Mac app itself.** None of this round's Mac changes can be covered by a unit test except
+  the meal numbering; the checklist in the handoff note lists what to look at.
+- **The workflows on GitHub**, a build with Swift 6.1, Firefox, and WebKit on Linux: as before.
+  One test line that Swift 6.1 might type-check slowly (an untyped list of tuples) is now
+  annotated; whether 6.1 accepts everything else is still only known for 6.4.
+- **Print previews, a phone, dark mode on screen.** The changes to the printed plan, the dialog
+  height on a phone and the icon picker in dark mode follow from reading the stylesheet.
+
+### Left open
+
+- **"Switch to maintenance" and the estimate after the switch use different weights.** When a
+  cat on a weight-loss plan is at or below its ideal weight, the suggestion is computed at the
+  ideal weight; once the goal is maintenance, the estimate uses the current weight when the
+  ideal weight is not below it. For a cat that has dropped below a stored ideal weight the two
+  differ (4.0 kg, ideal 4.4 kg: suggestion 202 kcal, estimate 190 kcal), and the app then offers
+  190 as the new start. ENGINE.md now states this where it used to contradict itself. Which
+  weight should hold is a clinical choice and waits for the veterinary review; the code is
+  unchanged.
+- The Mac app formats dates as `en_GB` whenever English is chosen in its own settings, whatever
+  the system's region; a date field could then show day before month to a user in the United
+  States. It needs a look at the running app, and several tests assume the fixed locale.
+- In recovery mode on the website, an import made after another tab stored a readable plan keeps
+  that plan as the previous one and no longer keeps this tab's copy of the unreadable text; the
+  other tab has filed it already unless it runs an older build.
+- The earlier items still stand: the 1-kcal shift after adopting a weight-loss estimate, the
+  differences between the two apps listed in round 3, formulas that cannot be scrolled by
+  keyboard in Safari, the German terms that differ, and the untested limits named there.

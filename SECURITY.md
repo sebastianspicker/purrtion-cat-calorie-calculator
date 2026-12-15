@@ -15,7 +15,8 @@ ordinary links that open only when selected.
   the `previous` and `recovery` copies: resetting the plan does not erase the earlier plan from
   the browser. To remove everything, clear the site's data in the browser settings.
 - **Mac:** `~/Library/Application Support/Purrtion/plan.json`, plus backups in the same folder:
-  `plan-v1-backup.json`, `plan-backup-*.json` (the five newest are kept) and
+  `plan-v1-backup.json` (or `plan-v1-backup-<time>.json` when that name is taken),
+  `plan-backup-*.json` (the five newest are kept) and
   `plan-recovery-*.json` (unreadable data, never removed by the app). The language choice is
   stored in the app's preferences. To remove everything, delete that folder.
 - Neither is encrypted by the application. Anyone with access to the device or browser profile

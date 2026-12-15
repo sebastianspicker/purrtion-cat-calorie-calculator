@@ -99,7 +99,9 @@ The sample plan (steps 3–4) is always loaded: it is what an empty browser show
 2026-10-09 and are moved to sit relative to today whenever it is used (`sampleAsOf`; on the Mac
 `PlanCodec.sample(asOf:)`), so the example never shows stale weigh-ins. Step 6 falls back to `purrtion.plan.v1` when the v2 key is
 absent. In recovery mode (step 10) the app shows the sample and refuses to save over the damaged
-text until the user imports or resets, which first copies it to `purrtion.plan.v2.recovery`.
+text until the user imports or resets, which first copies it to `purrtion.plan.v2.recovery`. Recovery mode also ends
+when that text is removed from storage with the browser's own tools: nothing is left to protect, and nothing is
+written back.
 Step 12 happens in `household()`; every page recalculates the whole plan on each render, with today's
 local date passed in so the core stays deterministic.
 
@@ -280,10 +282,10 @@ A future schema needs an explicit migration and new golden cases, not field gues
 | --- | --- | --- |
 | Browser plan | `localStorage` `purrtion.plan.v2` | If absent, `purrtion.plan.v1` is read and migrated in memory. The v1 key is never deleted. |
 | Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the "How it works" page exports it. |
-| Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the "How it works" page exports it. Never overwrites `.recovery`. |
+| Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the "How it works" page exports it. Never overwrites `.recovery`. What is kept is what storage holds at that moment (another tab may have saved since this one last read it), under the key that fits it: readable text here, unreadable text under `.recovery`. If the import's own write fails, the earlier copy is put back. |
 | Browser language | `purrtion.locale` | `en` or `de`; otherwise the browser language, German if it starts with "de". |
 | Browser theme | `purrtion.theme` | `light` or `dark`; absent means "match the system". |
-| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest, each dated when it was made; a plan that only reached memory is backed up too; replacing the file with the plan it already holds makes no copy). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
+| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json` (`plan-v1-backup-<time>.json` when that name is taken). Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest, each dated when it was made; a plan that only reached memory is backed up too; replacing the file with the plan it already holds makes no copy). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
 | Mac language | the app's preferences (UserDefaults) | English, German or "System". |
 
 A `storage` event from another tab reloads the plan when there are no unsaved edits. The store

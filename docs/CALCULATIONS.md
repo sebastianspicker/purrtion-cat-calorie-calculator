@@ -62,7 +62,8 @@ the exact values. `balanceByFood` lists, per balance food and in order of first 
 `cats`, the exact grams and the sum of the per-cat rounded grams: this is what you weigh out per
 food. Cats with different balance foods therefore never add into one number: the apps show
 `balanceGramsRounded` as a household total only when every cat has the same balance food (the
-website), or not at all (the Mac app).
+website), or not at all (the Mac app). The fixed-meal grams of the household (`totals.fixedGrams`) add up
+different foods as well and are shown by neither app; the meal schedule lists each meal with its food.
 
 ## Rounding and activities
 

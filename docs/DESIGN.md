@@ -30,6 +30,10 @@ that could be medically misread.
 | `yolk` / `yolk-ink` | `#F5CF6B` / `#7A5A00` | `#F5CF6B` / `#F5D57F` | warnings, notes |
 | `alert` | `#C4303D` | `#FF8C93` | floor line, errors, referral emphasis |
 
+Further tokens in `styles.css`, light / dark: `panel-soft` `#FBFAFE` / `#2D2749` (notices, table
+heads, chips), `line` `#D9D3EA` / `#443C66` (hairlines), `focus` `#2C64A0` / `#A9CFF5` (focus ring),
+and `outline` and `shadow` (see "Shapes and surfaces").
+
 Every accent has a `-soft` background variant in `styles.css`. Text on any background must pass
 WCAG AA in both themes. Dark mode follows the system and can be overridden with `data-theme`.
 
@@ -47,6 +51,9 @@ WCAG AA in both themes. Dark mode follows the system and can be overridden with 
 
 - **Sticker panels** for primary content: 2 px outline (`ink` at 85 %), 18 px radius (16 pt on
   the Mac), a *hard* offset shadow of `3px 3px 0` at 18 % ink. Never a soft blurred grey shadow.
+  In dark mode the website softens the outline to `ink` at 60 % and makes the shadow black at
+  45 %, because a light shadow on a dark page reads as a glow; the Mac app keeps the light-mode
+  values in both appearances (a known difference).
 - Inputs: 12 px radius. Status and code chips: pills.
 - **Data stays serious:** tables have 1 px hairlines, a 6 px container radius and no sticker shadow.
 
@@ -58,7 +65,8 @@ A horizontal kcal/day scale, which is where the visual boldness is spent:
 - solid sky capsule: estimate range
 - ink diamond: suggested start
 - dashed alert line, labelled: floor (60 % of ideal-weight RER)
-- sakura paw-print pin: the owner's target
+- sakura paw-print pin: the owner's target (outlined in `ink` on the website, in `sakura-ink` in
+  the Mac app)
 
 The paw pin's glide (about 300 ms on the website, a short spring in the Mac app; off under reduced motion) is the **only** decorative animation
 besides the Easter-egg hat below.
@@ -72,7 +80,8 @@ The ruler always has a text equivalent with the same numbers.
   brand pastels), shown at the bottom right of a cat's avatar. Per-cat avatars use a pastel
   derived from the cat id.
 - **Professor Purr** (de: Professor Schnurr): the guided-setup wizard, the logo's cat face with
-  a small wizard hat. Easter egg: five clicks on the brand mark put the hat on the logo.
+  a small wizard hat. Easter egg, website only: five clicks on the brand mark put the hat on the
+  logo.
 
 ## Hard rules: where cuteness stops
 

@@ -127,10 +127,24 @@ Without a Developer ID certificate the app can only be ad-hoc signed, so macOS b
    ```sh
    CONFIGURATION=release ./script/build_and_run.sh --build-only
    ditto -c -k --keepParent dist/Purrtion.app "Purrtion-$(uname -m).zip"
-   shasum -a 256 Purrtion-*.zip
+   shasum -a 256 "Purrtion-$(uname -m).zip"
    ```
 
-   For a tagged release, put the tag in the name (for example `Purrtion-v0.1.0-alpha.1-arm64.zip`), attach the zip to a pre-release on the repository's Releases page, and give the checksum and the build id (Settings shows it in the app) in the release notes: the app itself shows version 0.1.0 for every alpha, so the build id is what tells two alphas apart. This is done by hand; no workflow builds or uploads the app.
+   For a tagged release, in this order, so that the app's build id names the tagged commit:
+
+   1. Commit everything and push `main`. `git status` must show a clean tree: a build with uncommitted changes to anything the app is built from carries `-dirty` in its build id.
+   2. Create the tag on that commit and push it: `git tag v0.1.0-alpha.1 && git push origin v0.1.0-alpha.1`.
+   3. Build from that same checkout (the first command above), then zip with the tag in the name and take the checksum of that one file:
+
+      ```sh
+      ditto -c -k --keepParent dist/Purrtion.app "Purrtion-v0.1.0-alpha.1-$(uname -m).zip"
+      shasum -a 256 "Purrtion-v0.1.0-alpha.1-$(uname -m).zip"
+      ```
+
+   4. Open the app once and read the build id in Settings: it must be the tagged commit's short hash, without `-dirty`.
+   5. On the repository's Releases page, create a pre-release from the existing tag, attach the zip, and give the checksum and the build id in the release notes: the app itself shows version 0.1.0 for every alpha, so the build id is what tells two alphas apart.
+
+   This is done by hand; no workflow builds or uploads the app.
 
    The build runs only on the architecture it was made on, and `uname -m` names the zip after the Mac that built it (`arm64` for Apple silicon). No Intel build has been made or tried; the alpha is for Apple silicon Macs.
 2. The tester unzips the file, moves `Purrtion.app` to Applications and opens it. macOS 15 and later says that Apple could not verify the app is free of malware; choose **Done**. (Control-clicking and choosing **Open** no longer bypasses this on macOS 15. On macOS 14 the message says the developer cannot be verified; the next step works there too.)
