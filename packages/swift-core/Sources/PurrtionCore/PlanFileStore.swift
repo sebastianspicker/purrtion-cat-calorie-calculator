@@ -89,6 +89,7 @@ public final class PlanFileStore {
                 let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
                 let backup = directory.appendingPathComponent("plan-backup-\(stamp)-external.json")
                 try FileManager.default.copyItem(at: storageURL, to: backup)
+                Self.markAsNew(backup)
                 knownModificationDate = onDisk // kept once: if the write below fails, a later save must not copy the same file again
                 pruneBackups(keeping: [backup])
             }
@@ -106,10 +107,14 @@ public final class PlanFileStore {
         try PlanValidator.validate(candidate)
         let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
         var made: [URL] = []
-        if FileManager.default.fileExists(atPath: storageURL.path) {
+        // Replacing the file with the plan it already holds (the same import or reset once more) makes no copy:
+        // it would only push an older backup, perhaps the one of the user's real plan, out of the five that are kept.
+        var unchanged = false
+        if !recoveryMode, let current = try? Data(contentsOf: storageURL), let next = try? PlanCodec.encode(candidate) { unchanged = current == next }
+        if !unchanged, FileManager.default.fileExists(atPath: storageURL.path) {
             let backup = directory.appendingPathComponent("plan-\(recoveryMode ? "recovery" : "backup")-\(stamp).json")
             try FileManager.default.copyItem(at: storageURL, to: backup)
-            if !recoveryMode { made.append(backup) }
+            if !recoveryMode { Self.markAsNew(backup); made.append(backup) }
         }
         if editedInRecovery || (storageIssue != nil && storageIssue != .recovery) {
             let backup = directory.appendingPathComponent("plan-backup-\(stamp)-unsaved.json")
@@ -133,8 +138,13 @@ public final class PlanFileStore {
         try FileManager.default.copyItem(at: storageURL, to: target)
     }
 
+    /// A copy carries the copied file's modification date, which for a restored `plan.json` (Time Machine, `cp -p`) is older than
+    /// every other backup: pruning by date would then delete the newest backup first. The copy is dated when it was made.
+    private static func markAsNew(_ backup: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: backup.path)
+    }
     /// Keeps the `maximumBackups` newest backups. Deletes individual files only; never directories, never recursively.
-    /// `keep` (the backups just made) always stays: a copy carries the copied file's date, which can be older than every other backup.
+    /// `keep` (the backups just made) always stays, whatever their date.
     private func pruneBackups(keeping keep: [URL]) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys,

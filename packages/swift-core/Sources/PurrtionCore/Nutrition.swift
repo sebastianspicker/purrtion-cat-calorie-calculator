@@ -27,7 +27,7 @@ public enum NutritionChecker {
         let minProteinPer1000 = stage == .kitten ? N.growthMinProteinPer1000
             : stage == .gestation || stage == .lactation ? N.reproductionMinProteinPer1000
             : max(N.adultMinProteinPer1000, N.proteinRequirementPer1000 / (kcal / pow(weight, EnergyModel.Mer.exponent)))
-        let proteinPer1000 = proteinG / kcal * 1000, carbPercentME = atwater > 0 ? carbAtwater / atwater * 100 : 0 // never 0 for a valid plan (density ≥ 0.01 kcal/g); guards a division by zero
+        let proteinPer1000 = proteinG / kcal * 1000, carbPercentME = atwater > 0 ? carbAtwater / atwater * 100 : 0 // 0 only when protein, fat and NFE of everything eaten are all 0 (a valid analysis can be fibre and ash alone)
         let ckd = cat.profile.medical.contains(.ckd)
         var warnings: [NutritionWarningCode] = [], notes: [NutritionNoteCode] = []
         // Protein for a CKD cat is the veterinarian's decision: the minimum is shown, not checked.

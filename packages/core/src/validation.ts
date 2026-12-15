@@ -68,7 +68,8 @@ function nullable<T>(value: unknown, path: string, read: (value: unknown, path: 
 }
 function list<T>(value: unknown, path: string, min: number, max: number, read: (item: unknown, path: string) => T): T[] {
   if (!Array.isArray(value) || value.length < min || value.length > max) throw new PlanError(path, `expected ${min}–${max} entries`);
-  return value.map((item: unknown, index: number) => read(item, `${path}[${index}]`));
+  // Array.from, not map: map skips the holes of a sparse array, which would pass as entries nobody checked.
+  return Array.from(value, (item: unknown, index: number) => read(item, `${path}[${index}]`));
 }
 function unique(items: { id: string }[], path: string): void {
   if (new Set(items.map(item => item.id)).size !== items.length) throw new PlanError(path, 'IDs must be unique within this list');

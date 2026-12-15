@@ -369,4 +369,19 @@ final class ValidationTests: XCTestCase {
         XCTAssertEqual(try CalorieCalculator.calculate(file, asOf: "2026-10-09").cats[0].estimate.stage, .gestation, "the engine alone takes the file at its word")
         XCTAssertEqual(try CalorieCalculator.calculate(file.roundedToEditorPrecision(), asOf: "2026-10-09").cats[0].estimate.stage, .adult)
     }
+    func testAnIdealWeightIsNeverWrittenWithoutItsSource() throws {
+        // The Mac editor could leave the source nil beside a typed weight; the file must still say whose weight it is (ENGINE.md §1).
+        var plan = try PlanCodec.sample()
+        plan.cats[0].profile.idealWeightKg = 4; plan.cats[0].profile.idealWeightSource = nil
+        let text = String(decoding: try PlanCodec.encode(plan), as: UTF8.self)
+        let decoded = try PlanCodec.decode(Data(text.utf8))
+        XCTAssertEqual(decoded.cats[0].profile.idealWeightSource, .veterinarian)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let profile = try XCTUnwrap(((object["cats"] as? [[String: Any]])?[0])?["profile"] as? [String: Any])
+        XCTAssertEqual(profile["idealWeightSource"] as? String, "veterinarian")
+        plan.cats[0].profile.idealWeightKg = nil
+        let none = try XCTUnwrap(JSONSerialization.jsonObject(with: try PlanCodec.encode(plan)) as? [String: Any])
+        let cleared = try XCTUnwrap(((none["cats"] as? [[String: Any]])?[0])?["profile"] as? [String: Any])
+        XCTAssertTrue(cleared["idealWeightSource"] is NSNull)
+    }
 }

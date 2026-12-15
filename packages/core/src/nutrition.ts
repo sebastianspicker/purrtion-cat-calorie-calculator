@@ -23,7 +23,7 @@ export function checkNutrition(cat: Cat, estimate: EnergyEstimate, intake: FoodI
   const minProteinPer1000 = stage === 'kitten' ? n.growthMinProteinPer1000
     : stage === 'gestation' || stage === 'lactation' ? n.reproductionMinProteinPer1000
     : Math.max(n.adultMinProteinPer1000, n.proteinRequirementPer1000 / (kcal / Math.pow(weight, model.mer.exponent)));
-  const proteinPer1000 = proteinG / kcal * 1000, carbPercentME = atwater > 0 ? carbAtwater / atwater * 100 : 0; // never 0 for a valid plan (density ≥ 0.01 kcal/g); guards a division by zero
+  const proteinPer1000 = proteinG / kcal * 1000, carbPercentME = atwater > 0 ? carbAtwater / atwater * 100 : 0; // 0 only when protein, fat and NFE of everything eaten are all 0 (a valid analysis can be fibre and ash alone)
   const ckd = cat.profile.medical.includes('ckd');
   const warnings: NutritionWarningCode[] = [], notes: NutritionNoteCode[] = [];
   // Protein for a CKD cat is the veterinarian's decision: the minimum is shown, not checked.

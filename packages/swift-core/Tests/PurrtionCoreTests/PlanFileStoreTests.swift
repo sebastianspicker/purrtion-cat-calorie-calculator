@@ -189,6 +189,23 @@ final class PlanFileStoreTests: XCTestCase {
         var next = store.plan; next.name = "New"; try store.replace(next)
         let names = try files().filter { $0.hasPrefix("plan-backup-") }.map { try PlanFileStore.readPlan(at: directory.appendingPathComponent($0)).name }
         XCTAssertTrue(names.contains("Plan 5"), "the replaced file must survive pruning: \(names)")
+        // It is also still the second-newest backup at the next replace: a copy is dated when it is made, not like the file it copies.
+        next.name = "Newer"; try store.replace(next)
+        let later = try files().filter { $0.hasPrefix("plan-backup-") }.map { try PlanFileStore.readPlan(at: directory.appendingPathComponent($0)).name }
+        XCTAssertTrue(later.contains("Plan 5") && later.contains("New"), "the copy of the restored file must outlive older backups: \(later)")
+        XCTAssertEqual(later.count, 5)
+    }
+    func testReplacingThePlanWithItselfMakesNoBackup() throws {
+        let store = PlanFileStore(directory: directory, sample: try PlanCodec.sample())
+        var mine = store.plan; mine.name = "Mine"; try store.replace(mine) // nothing on disk yet: no backup
+        var imported = store.plan; imported.name = "Imported"; try store.replace(imported)
+        let afterFirst = try files().filter { $0.hasPrefix("plan-backup-") }
+        XCTAssertEqual(afterFirst.count, 1, "the plan that the import replaced is kept")
+        // The same import five more times must not push that backup out (five are kept).
+        for _ in 0..<6 { try store.replace(imported) }
+        XCTAssertEqual(try files().filter { $0.hasPrefix("plan-backup-") }, afterFirst)
+        XCTAssertEqual(try PlanFileStore.readPlan(at: directory.appendingPathComponent(afterFirst[0])).name, "Mine")
+        XCTAssertEqual(try PlanFileStore.readPlan(at: plan).name, "Imported")
     }
     func testFailedV1CopyKeepsTheV1FileAndReportsIt() throws {
         let v1 = Data("""

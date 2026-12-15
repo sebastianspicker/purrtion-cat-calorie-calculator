@@ -215,3 +215,9 @@ test('plan.schema.json bounds equal the shared limits', () => {
   assert.equal(d.cat.properties.weightLog.maxItems, L.weighInsPerCat);
   for (const k of ['foods', 'cats', 'activities']) assert.equal(p[k].maxItems, L[k]);
 });
+test('validation: a sparse array is refused, not passed with entries nobody checked', () => {
+  const activities = clone(); activities.activities = [{ id: 'a', label: 'All', sharePercent: 100 }]; activities.activities.length = 2;
+  assert.throws(() => parsePlan(activities), PlanError);
+  const cats = clone(); cats.cats.push(structuredClone(cats.cats[0])); cats.cats[1].id = 'second'; delete cats.cats[0];
+  assert.throws(() => parsePlan(cats), PlanError);
+});

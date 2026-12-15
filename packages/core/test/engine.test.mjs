@@ -449,3 +449,68 @@ test('trend: an old rapid change keeps its referral, and staleTrendDate names th
   assert.equal(staleTrendDate(fresh, asOf, trendFor(fresh, asOf, estimateEnergy(fresh, asOf), weightSeries(fresh, asOf))), null);
   assert.equal(staleTrendDate(cat(), asOf, trendFor(cat(), asOf, estimateEnergy(cat(), asOf), weightSeries(cat(), asOf))), null);
 });
+// ---- Safety rules at their exact limits (audit round 3: each of these could be broken without any other test or golden case failing) ----
+test('estimator: a chronic condition keeps the equation of a kitten, a pregnant or a nursing cat, as a reference only (ENGINE §3.3)', () => {
+  const kitten = estimateEnergy(cat({ weightKg: 2 }, { approxAgeYears: 1 / 3, medical: ['ckd'] }), asOf);
+  assert.equal(kitten.status, 'reference-only'); assert.equal(kitten.equation, 'kitten-fediaf-band'); round2(kitten.startKcal, 293.91);
+  assert.deepEqual(kitten.notes, ['kitten-adult-weight-unknown', 'kitten-weigh-weekly', 'medical-vet-plan']);
+  const queen = { sex: 'female', neutered: 'no', medical: ['ckd'] };
+  const pregnant = estimateEnergy(cat({}, { ...queen, reproduction: { status: 'gestation', litterSize: null, lactationWeek: null, preBreedingWeightKg: null } }), asOf);
+  assert.equal(pregnant.status, 'reference-only'); assert.equal(pregnant.equation, 'gestation-fediaf'); round2(pregnant.startKcal, 354.41);
+  const nursing = estimateEnergy(cat({}, { ...queen, reproduction: { status: 'lactation', litterSize: 3, lactationWeek: 2, preBreedingWeightKg: null } }), asOf);
+  assert.equal(nursing.status, 'reference-only'); assert.equal(nursing.equation, 'lactation-fediaf'); round2(nursing.startKcal, 469.15);
+});
+test('estimator: each acute condition is a referral, each chronic one a reference only', () => {
+  const acute = ['hepatic-lipidosis', 'hospitalised', 'not-eating', 'clinical-signs'];
+  for (const flag of acute) {
+    const e = estimateEnergy(cat({}, { medical: [flag] }), asOf);
+    assert.equal(e.status, 'refer', flag); assert.deepEqual(e.reasons, ['acute-medical'], flag); assert.equal(e.startKcal, null, flag);
+  }
+  for (const flag of ['ckd', 'diabetes', 'hyperthyroid', 'gi', 'pancreatitis', 'urinary', 'cancer', 'other', 'prescription-diet']) {
+    const e = estimateEnergy(cat({}, { medical: [flag] }), asOf);
+    assert.equal(e.status, 'reference-only', flag); assert.deepEqual(e.reasons, [], flag); assert.ok(e.notes.includes('medical-vet-plan'), flag);
+  }
+  // An acute condition next to a chronic one still refers.
+  assert.equal(estimateEnergy(cat({}, { medical: ['ckd', 'hospitalised'] }), asOf).status, 'refer');
+});
+test('estimator: the last day as a neonate is day 55; from day 56 a kitten gets the kitten equation', () => {
+  const aged = days => estimateEnergy(cat({ weightKg: 0.8 }, { approxAgeYears: null, birthDate: day(-days) }), asOf);
+  assert.equal(aged(55).stage, 'neonate'); assert.equal(aged(55).status, 'refer'); assert.deepEqual(aged(55).reasons, ['neonate']);
+  assert.equal(aged(56).stage, 'kitten'); assert.equal(aged(56).status, 'ok'); assert.equal(aged(56).equation, 'kitten-fediaf-band'); assert.deepEqual(aged(56).reasons, []);
+});
+test('estimator: the weight-loss start is never below the floor, also where no intake was measured', () => {
+  // With a large ideal weight, 80 % of the smaller of RER and MER falls below 60 % of the RER at ideal weight: the floor is the start.
+  const e = estimateEnergy(cat({ weightKg: 14, goal: 'loss' }, { bcs: 7, lifestyle: 'sedentary', idealWeightKg: 12, idealWeightSource: 'veterinarian' }), asOf);
+  assert.equal(e.equation, 'weight-loss-aaha'); round2(e.floorKcal, 270.79); near(e.startKcal, e.floorKcal); near(e.lowKcal, e.floorKcal);
+  assert.ok(e.highKcal > e.floorKcal);
+});
+test('estimator: the rules from 12 years apply at exactly 12', () => {
+  const twelve = estimateEnergy(cat({}, { approxAgeYears: 12 }), asOf);
+  assert.equal(twelve.status, 'needs-input'); assert.deepEqual(twelve.missing, ['mcs']);
+  const scored = estimateEnergy(cat({}, { approxAgeYears: 12, mcs: 'normal' }), asOf);
+  assert.equal(scored.status, 'ok'); assert.deepEqual(scored.notes, ['senior-wider-range']); near(scored.highKcal, 1.25 * scored.startKcal);
+  const eleven = estimateEnergy(cat({}, { approxAgeYears: 11.9 }), asOf);
+  assert.equal(eleven.status, 'ok'); assert.deepEqual(eleven.notes, []);
+});
+test('trend: limits that no other case sits on', () => {
+  const log = (...pairs) => pairs.map(([offset, kg], i) => ({ id: `w${i}`, date: day(offset), weightKg: kg, bcs: null }));
+  const run = c => {
+    const s = weightSeries(c, asOf), stops = trendStops(c, s, stageOf(c, asOf)), e = estimateEnergy(c, asOf, stops);
+    return { stops, estimate: e, suggestion: trendFor(c, asOf, e, s).suggestion };
+  };
+  // The 28-day change is computed from a span of 7 days on: a weekly weigh-in with 5 % more is a rapid change.
+  assert.deepEqual(run(cat({ weightKg: 4.2, weightLog: log([-7, 4], [0, 4.2]) })).stops, ['rapid-weight-change']);
+  assert.deepEqual(run(cat({ weightKg: 4.2, weightLog: log([-6, 4], [0, 4.2]) })).stops, []);
+  // A kitten that has not grown is noticed over 7 to 14 days, 14 included.
+  assert.deepEqual(run(cat({ weightKg: 1.5, weightLog: log([-14, 1.5], [0, 1.5]) }, { approxAgeYears: 0.3 })).stops, ['kitten-not-growing']);
+  // Losing too fast with a target far below the floor: the increase goes up to the floor, not just 10 % above the target.
+  const fast = run(cat({ weightKg: 5.7, goal: 'loss', targetKcal: 100, weightLog: log([-14, 6], [0, 5.7]) }, { bcs: 8 }));
+  assert.deepEqual(fast.stops, []); assert.equal(fast.suggestion.action, 'increase'); assert.equal(fast.suggestion.reason, 'loss-too-fast');
+  near(fast.suggestion.suggestedKcal, fast.estimate.floorKcal); assert.ok(fast.estimate.floorKcal > 110);
+  // A cat that gains slowly (0.5 %/week over three weeks) is on track; "not gaining" is for a rate of 0 or below.
+  const slow = run(cat({ weightKg: 4.06, goal: 'gain', weightLog: log([-21, 4], [-14, 4.02], [-7, 4.04], [0, 4.06]) }, { bcs: 4 }));
+  assert.equal(slow.suggestion.action, 'none'); assert.equal(slow.suggestion.reason, 'on-track');
+  // A cat exactly at its ideal weight has reached it.
+  const reached = run(cat({ weightKg: 4.5, goal: 'loss', weightLog: log([-28, 4.5], [-14, 4.5], [0, 4.5]) }, { bcs: 7, idealWeightKg: 4.5, idealWeightSource: 'veterinarian' }));
+  assert.equal(reached.suggestion.action, 'switch-to-maintenance'); assert.equal(reached.suggestion.reason, 'ideal-weight-reached');
+});
