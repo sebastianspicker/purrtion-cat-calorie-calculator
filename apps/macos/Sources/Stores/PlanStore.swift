@@ -9,19 +9,29 @@ enum ExportKind { case json, csv }
 /// Deliberately not observable: it is read only at the moment the selection changes or the app quits.
 @MainActor
 final class UnsavedChanges {
-    private struct Editor { let owner: String; var hasChanges: Bool; var save: () -> Bool }
+    private struct Editor { let owner: String; var hasChanges: Bool; var createsOnly = false; var save: () -> Bool }
     private var editors: [Editor] = []
     var hasChanges: Bool { editors.contains { $0.hasChanges } }
-    func register(owner: String, hasChanges: Bool, save: @escaping () -> Bool) {
-        let editor = Editor(owner: owner, hasChanges: hasChanges, save: save)
-        if let i = editors.firstIndex(where: { $0.owner == owner }) { editors[i] = editor } else { editors.append(editor) }
+    /// A creation sheet (the Add cat wizard, Quick add) holds answers that are not a cat yet.
+    var hasUnfinishedSheet: Bool { editors.contains { $0.createsOnly && $0.hasChanges } }
+    func register(owner: String, hasChanges: Bool, save: @escaping () -> Bool) { put(Editor(owner: owner, hasChanges: hasChanges, save: save)) }
+    /// For a sheet that only creates something (the Add cat wizard and Quick add): quitting or closing the window with answers
+    /// in it asks first. Nothing may be created behind the user's back, so `save()` never completes while such a sheet has
+    /// answers: the quit is cancelled and the sheet stays open, where the user presses Create.
+    func registerCreationSheet(owner: String, hasChanges: Bool) { put(Editor(owner: owner, hasChanges: hasChanges, createsOnly: true) { false }) }
+    private func put(_ editor: Editor) {
+        if let i = editors.firstIndex(where: { $0.owner == editor.owner }) { editors[i] = editor } else { editors.append(editor) }
     }
     /// Called when an editor goes away; leaves the other editors' edits alone.
     func release(_ owner: String) { editors.removeAll { $0.owner == owner } }
     func discard() { for i in editors.indices { editors[i].hasChanges = false } }
-    /// Saves the open editors' drafts, the topmost (a sheet) first; true when nothing is left unsaved. An editor without
+    /// Saves the open editors' drafts, the topmost (a sheet) first; true when they are all saved. An editor without
     /// changes is not asked (its save would refuse over an invalid field whose text never reached the draft).
-    func save() -> Bool { editors.reversed().allSatisfy { !$0.hasChanges || $0.save() } }
+    /// Creation sheets are left out: their answers are not part of the plan, and they must not stand in the way of getting
+    /// the plan itself to disk or into an export (a failed write, recovery mode).
+    func saveEditors() -> Bool { editors.reversed().allSatisfy { $0.createsOnly || !$0.hasChanges || $0.save() } }
+    /// As `saveEditors`, and true only when nothing at all is left unsaved, so a creation sheet with answers keeps the app open.
+    func save() -> Bool { saveEditors() && !hasUnfinishedSheet }
 }
 
 @MainActor
@@ -47,7 +57,7 @@ final class PlanStore {
     init() {
         // A bad bundled seed is a developer/build error; it is covered by unit tests.
         let sample: Plan
-        do { sample = try PlanCodec.sample() }
+        do { sample = try PlanCodec.sample(asOf: Dates.todayLocal()) }
         catch { preconditionFailure("Invalid bundled sample: \(error.localizedDescription)") }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         files = PlanFileStore(directory: support.appendingPathComponent("Purrtion", isDirectory: true), sample: sample)
@@ -68,7 +78,7 @@ final class PlanStore {
         try files.replace(candidate)
         loadToken += 1
     }
-    func reset() throws { try replace(PlanCodec.sample()) }
+    func reset() throws { try replace(PlanCodec.sample(asOf: asOf)) }
 
     func prepareExport(_ kind: ExportKind) {
         do {

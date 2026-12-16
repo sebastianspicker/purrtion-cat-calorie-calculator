@@ -42,9 +42,14 @@ public enum Dates {
     /// The estimated birth date of a cat that is `years` old on `asOf`; same as the TypeScript `birthDateFromAge`.
     /// Days round up, so the age on `asOf` is never below the entered one (1 year must not become 365 days, i.e. 11.99 months).
     public static func birthDate(fromAgeYears years: Double, asOf: String) -> String? {
-        guard (0...30).contains(years), let today = dayNumber(asOf) else { return nil } // the validator's approxAgeYears range; also rejects NaN
+        guard (0...30).contains(years) else { return nil } // the validator's approxAgeYears range; also rejects NaN
+        return adding(-Int((years * EnergyModel.Units.daysPerYear).rounded(.up)), to: asOf)
+    }
+    /// The date `days` after `date` (before it when `days` is negative), or nil for an invalid date. TypeScript: `addDays`.
+    public static func adding(_ days: Int, to date: String) -> String? {
+        guard let start = dayNumber(date) else { return nil }
         // Inverse of `dayNumber` (proleptic Gregorian civil date from a day count).
-        let z = today - Int((years * EnergyModel.Units.daysPerYear).rounded(.up)) + 719_468
+        let z = start + days + 719_468
         let era = (z >= 0 ? z : z - 146_096) / 146_097, doe = z - era * 146_097
         let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
         let doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153

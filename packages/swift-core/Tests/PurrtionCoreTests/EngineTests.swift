@@ -318,6 +318,103 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(try stops(cat({ $0.weightKg = 1.5; $0.weightLog = log(1.5, 1.5, 15) }, { $0.approxAgeYears = 0.3 })), [])
         XCTAssertEqual(try stops(cat({ $0.weightKg = 2; $0.weightLog = log(1.5, 2) }, { $0.approxAgeYears = 0.3 })), [])
     }
+    func testExactPercentageLimitsCountAtEveryWeight() throws {
+        func run(_ c: Cat) throws -> (stops: [ReferCode], suggestion: Suggestion?) {
+            let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+            let stops = try TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf))
+            return (stops, try TrendAnalysis.trend(c, asOf: asOf, estimate: estimate(c, stops), series: s).suggestion)
+        }
+        func maintain(_ a: Double, _ b: Double) -> Cat { cat({ $0.weightKg = b; $0.weightLog = entries([(-28, a), (0, b)]) }) }
+        // (5.7 − 6) / 6 × 100 is −4.9999999999999964 in floating point; (3.8 − 4) / 4 × 100 is −5.000000000000004.
+        XCTAssertGreaterThan(try TrendAnalysis.weightSeries(maintain(6, 5.7), asOf: asOf).change28dPercent!, -5)
+        let fivePercent: [(Double, Double)] = [(6, 5.7), (4, 3.8), (3, 2.85), (7, 6.65), (3, 3.15), (6, 6.3), (7, 7.35)]
+        for (a, b) in fivePercent { XCTAssertEqual(try run(maintain(a, b)).stops, [.rapidWeightChange], "\(a) → \(b)") }
+        XCTAssertEqual(try run(maintain(6, 5.71)).stops, [], "just under 5 % is no stop")
+        // Weight-loss plan: 8 % in 28 days stops the plan (D5); 7.5 → 6.9 computes as −7.999999999999995.
+        let eightPercent: [(Double, Double)] = [(7.5, 6.9), (5, 4.6)]
+        for (a, b) in eightPercent {
+            let c = cat({ $0.goal = .loss; $0.weightKg = b; $0.weightLog = self.entries([(-28, a), (0, b)]) }, { $0.bcs = 7 })
+            XCTAssertEqual(try run(c).stops, [.rapidWeightChange], "\(a) → \(b)")
+        }
+        // Maintenance: ±2 % asks for a change; 5 → 5.1 computes as 1.9999999999999927.
+        let gaining: [(Double, Double)] = [(5, 5.1), (2.5, 2.55)], losing: [(Double, Double)] = [(5, 4.9), (2.5, 2.45)]
+        for (a, b) in gaining { XCTAssertEqual(try run(maintain(a, b)).suggestion?.reason, .gaining, "\(a) → \(b)") }
+        for (a, b) in losing { XCTAssertEqual(try run(maintain(a, b)).suggestion?.reason, .losing, "\(a) → \(b)") }
+        XCTAssertEqual(try run(maintain(5, 5.09)).suggestion?.reason, .stable)
+    }
+    func testAWeeklyRateExactlyAtALimitGivesTheSameResultAtEveryWeight() throws {
+        func run(_ c: Cat) throws -> (rate: Double?, stops: [ReferCode], suggestion: Suggestion?) {
+            let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+            let stops = try TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf))
+            return (s.ratePercentPerWeek, stops, try TrendAnalysis.trend(c, asOf: asOf, estimate: estimate(c, stops), series: s).suggestion)
+        }
+        func maintain(_ a: Double, _ b: Double) -> Cat { cat({ $0.weightKg = b; $0.weightLog = self.entries([(-14, a), (0, b)]) }) }
+        func loss(_ a: Double, _ b: Double) -> Cat {
+            cat({ $0.goal = .loss; $0.weightKg = b; $0.targetKcal = 200; $0.weightLog = self.entries([(-14, a), (0, b)]) }, { $0.bcs = 8 })
+        }
+        func gain(_ a: Double, _ b: Double) -> Cat {
+            cat({ $0.goal = .gain; $0.weightKg = b; $0.targetKcal = 230; $0.weightLog = self.entries([(-14, a), (0, b)]) }, { $0.bcs = 4 })
+        }
+        // Exactly -2 %/week (not "faster than 2 %"): 5.1 → 4.9 computes as -1.9999999999999927, 3.06 → 2.94 as -2.0000000000000018.
+        XCTAssertGreaterThan(try XCTUnwrap(run(maintain(5.1, 4.9)).rate), -2)
+        XCTAssertLessThan(try XCTUnwrap(run(maintain(3.06, 2.94)).rate), -2)
+        let twoPercent: [(Double, Double)] = [(5.1, 4.9), (3.06, 2.94), (4.08, 3.92), (6.12, 5.88), (1.02, 0.98)]
+        for (a, b) in twoPercent { XCTAssertEqual(try run(maintain(a, b)).stops, [], "\(a) → \(b) is no stop") }
+        XCTAssertEqual(try run(maintain(5.1, 4.89)).stops, [.rapidWeightChange], "just over 2 %/week stops")
+        // Weight-loss plan: exactly -3 %/week does not stop the plan; exactly -2 and exactly -0.5 are on track.
+        let threePercent: [(Double, Double)] = [(5.15, 4.85), (3.09, 2.91), (6.18, 5.82)]
+        for (a, b) in threePercent {
+            XCTAssertEqual(try run(loss(a, b)).stops, [], "\(a) → \(b)")
+            XCTAssertEqual(try run(loss(a, b)).suggestion?.reason, .lossTooFast, "\(a) → \(b)")
+        }
+        let onTrack: [(Double, Double)] = [(5.1, 4.9), (3.06, 2.94), (4.02, 3.98), (6.03, 5.97), (8.04, 7.96)]
+        for (a, b) in onTrack { XCTAssertEqual(try run(loss(a, b)).suggestion?.reason, .onTrack, "\(a) → \(b)") }
+        // Exactly -0.25 %/week over 28 days is "slow, recheck" at every weight, not yet a plateau.
+        func slow(_ a: Double, _ b: Double) -> Cat {
+            cat({ $0.goal = .loss; $0.weightKg = b; $0.targetKcal = 200; $0.weightLog = self.entries([(-28, a), (0, b)]) }, { $0.bcs = 8 })
+        }
+        let quarterPercent: [(Double, Double)] = [(4.02, 3.98), (6.03, 5.97), (2.01, 1.99), (5.025, 4.975)]
+        for (a, b) in quarterPercent { XCTAssertEqual(try run(slow(a, b)).suggestion?.reason, .slowRecheckTwoWeeks, "\(a) → \(b)") }
+        XCTAssertNotEqual(try run(slow(6.03, 5.98)).suggestion?.reason, .slowRecheckTwoWeeks, "slower than 0.25 %/week over three weeks or more is a plateau")
+        // Gain plan: exactly +1 %/week is on track at every weight; more is too fast.
+        let onePercent: [(Double, Double)] = [(3.96, 4.04), (4.95, 5.05), (2.97, 3.03)]
+        for (a, b) in onePercent { XCTAssertEqual(try run(gain(a, b)).suggestion?.reason, .onTrack, "\(a) → \(b)") }
+        XCTAssertEqual(try run(gain(3.96, 4.05)).suggestion?.reason, .gainTooFast)
+    }
+    func testAPregnantOrNursingCatIsNotStoppedForARapidWeightChange() throws {
+        func stops(_ c: Cat) throws -> [ReferCode] {
+            try TrendAnalysis.stops(c, series: TrendAnalysis.weightSeries(c, asOf: asOf), stage: Estimator.stageOf(c, asOf: asOf))
+        }
+        func queen(_ reproduction: Reproduction?) -> Cat {
+            cat({ $0.weightKg = 4.4; $0.weightLog = self.entries([(-28, 4), (0, 4.4)]) },
+                { $0.sex = .female; $0.neutered = .no; if let reproduction { $0.reproduction = reproduction } })
+        }
+        XCTAssertEqual(try stops(queen(nil)), [.rapidWeightChange], "the same gain without a pregnancy stops")
+        XCTAssertEqual(try stops(queen(Reproduction(status: .gestation, preBreedingWeightKg: 4))), [])
+        XCTAssertEqual(try stops(queen(Reproduction(status: .lactation, litterSize: 4, lactationWeek: 3))), [])
+    }
+    func testFlatSeriesHasARateOfExactlyZero() throws {
+        // The mean of 3.7, 3.7, 3.7 is 3.7000000000000006; a slope taken from that mean would be 7e-31, not 0.
+        let weights: [Double] = [3.7, 4.1, 2.9, 3.3], spans: [[Int]] = [[-21, -11, 0], [-21, -14, 0], [-28, -14, -7, 0]]
+        for weight in weights {
+            for days in spans {
+                let c = cat({ $0.goal = .gain; $0.targetKcal = 230; $0.weightKg = weight; $0.weightLog = self.entries(days.map { ($0, weight) }) }, { $0.bcs = 4 })
+                let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+                XCTAssertEqual(s.ratePercentPerWeek, 0, "\(weight) kg on days \(days)")
+                let e = try estimate(c, TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf)))
+                XCTAssertEqual(try TrendAnalysis.trend(c, asOf: asOf, estimate: e, series: s).suggestion?.reason, .notGaining)
+            }
+        }
+    }
+    func testASeriesThatRisesAndFallsBackIsNotGainingToo() throws {
+        // The slope is exactly 0 on paper; in floating point it comes out as 1.2e-15.
+        let points: [(Int, Double)] = [(-24, 3.021), (-18, 3.092), (-14, 3.143), (-6, 3.102), (0, 3.027)]
+        let c = cat({ $0.goal = .gain; $0.targetKcal = 230; $0.weightKg = 3.027; $0.weightLog = self.entries(points) }, { $0.bcs = 4 })
+        let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+        XCTAssertLessThan(abs(try XCTUnwrap(s.ratePercentPerWeek)), 1e-12)
+        let e = try estimate(c, TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf)))
+        XCTAssertEqual(try TrendAnalysis.trend(c, asOf: asOf, estimate: e, series: s).suggestion?.reason, .notGaining)
+    }
     func testSuggestions() throws {
         func run(_ c: Cat) throws -> Trend {
             let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
@@ -454,5 +551,77 @@ final class EngineTests: XCTestCase {
         var old = cat.profile; old.birthDate = nil; old.approxAgeYears = 31
         XCTAssertEqual(old.approximateAgeAsBirthDate(asOf: "2026-11-06"), old, "out-of-range ages stay for the validator to reject")
         for years in [Double.nan, -1, .infinity, 30.01, 1e300] { XCTAssertNil(Dates.birthDate(fromAgeYears: years, asOf: "2026-11-06"), "\(years)") }
+    }
+    // MARK: Safety rules at their exact limits (audit round 3; mirrors the block of the same name in engine.test.mjs)
+
+    func testAChronicConditionKeepsTheStageEquationAsAReferenceOnly() throws {
+        let kitten = try estimate(cat({ $0.weightKg = 2 }, { $0.approxAgeYears = 1.0 / 3; $0.medical = [.ckd] }))
+        XCTAssertEqual(kitten.status, .referenceOnly); XCTAssertEqual(kitten.equation, .kittenFediafBand); round2(kitten.startKcal, 293.91)
+        XCTAssertEqual(kitten.notes, [.kittenAdultWeightUnknown, .kittenWeighWeekly, .medicalVetPlan])
+        func queen(_ reproduction: Reproduction) -> Cat {
+            cat({ _ in }, { $0.sex = .female; $0.neutered = .no; $0.medical = [.ckd]; $0.reproduction = reproduction })
+        }
+        let pregnant = try estimate(queen(Reproduction(status: .gestation)))
+        XCTAssertEqual(pregnant.status, .referenceOnly); XCTAssertEqual(pregnant.equation, .gestationFediaf); round2(pregnant.startKcal, 354.41)
+        let nursing = try estimate(queen(Reproduction(status: .lactation, litterSize: 3, lactationWeek: 2)))
+        XCTAssertEqual(nursing.status, .referenceOnly); XCTAssertEqual(nursing.equation, .lactationFediaf); round2(nursing.startKcal, 469.15)
+    }
+    func testEachAcuteConditionRefersAndEachChronicOneIsAReferenceOnly() throws {
+        let acute: [MedicalFlag] = [.hepaticLipidosis, .hospitalised, .notEating, .clinicalSigns]
+        XCTAssertEqual(Set(MedicalFlag.allCases.filter(\.isAcute)), Set(acute))
+        for flag in MedicalFlag.allCases {
+            let e = try estimate(cat({ _ in }, { $0.medical = [flag] }))
+            if acute.contains(flag) {
+                XCTAssertEqual(e.status, .refer, flag.rawValue); XCTAssertEqual(e.reasons, [.acuteMedical], flag.rawValue); XCTAssertNil(e.startKcal, flag.rawValue)
+            } else {
+                XCTAssertEqual(e.status, .referenceOnly, flag.rawValue); XCTAssertEqual(e.reasons, [], flag.rawValue)
+                XCTAssertTrue(e.notes.contains(.medicalVetPlan), flag.rawValue)
+            }
+        }
+        XCTAssertEqual(MedicalFlag.allCases.count, 13, "a new flag must be sorted into acute or chronic here and in engine.test.mjs")
+        XCTAssertEqual(try estimate(cat({ _ in }, { $0.medical = [.ckd, .hospitalised] })).status, .refer)
+    }
+    func testTheLastDayAsANeonateIsDay55() throws {
+        func aged(_ days: Int) throws -> EnergyEstimate {
+            try estimate(cat({ $0.weightKg = 0.8 }, { $0.approxAgeYears = nil; $0.birthDate = self.day(-days) }))
+        }
+        XCTAssertEqual(try aged(55).stage, .neonate); XCTAssertEqual(try aged(55).status, .refer); XCTAssertEqual(try aged(55).reasons, [.neonate])
+        XCTAssertEqual(try aged(56).stage, .kitten); XCTAssertEqual(try aged(56).status, .ok)
+        XCTAssertEqual(try aged(56).equation, .kittenFediafBand); XCTAssertEqual(try aged(56).reasons, [])
+    }
+    func testTheWeightLossStartIsNeverBelowTheFloorWithoutAMeasuredIntake() throws {
+        let e = try estimate(cat({ $0.weightKg = 14; $0.goal = .loss },
+                                 { $0.bcs = 7; $0.lifestyle = .sedentary; $0.idealWeightKg = 12; $0.idealWeightSource = .veterinarian }))
+        XCTAssertEqual(e.equation, .weightLossAaha); round2(e.floorKcal, 270.79)
+        let floor = try XCTUnwrap(e.floorKcal)
+        near(e.startKcal, floor); near(e.lowKcal, floor); XCTAssertGreaterThan(try XCTUnwrap(e.highKcal), floor)
+    }
+    func testTheRulesFromTwelveYearsApplyAtExactlyTwelve() throws {
+        let twelve = try estimate(cat({ _ in }, { $0.approxAgeYears = 12 }))
+        XCTAssertEqual(twelve.status, .needsInput); XCTAssertEqual(twelve.missing, [.mcs])
+        let scored = try estimate(cat({ _ in }, { $0.approxAgeYears = 12; $0.mcs = .normal }))
+        XCTAssertEqual(scored.status, .ok); XCTAssertEqual(scored.notes, [.seniorWiderRange]); near(scored.highKcal, 1.25 * (try XCTUnwrap(scored.startKcal)))
+        let eleven = try estimate(cat({ _ in }, { $0.approxAgeYears = 11.9 }))
+        XCTAssertEqual(eleven.status, .ok); XCTAssertEqual(eleven.notes, [])
+    }
+    func testTrendLimitsThatNoOtherCaseSitsOn() throws {
+        func run(_ c: Cat) throws -> (stops: [ReferCode], estimate: EnergyEstimate, suggestion: Suggestion?) {
+            let s = try TrendAnalysis.weightSeries(c, asOf: asOf)
+            let stops = try TrendAnalysis.stops(c, series: s, stage: Estimator.stageOf(c, asOf: asOf))
+            let e = try estimate(c, stops)
+            return (stops, e, try TrendAnalysis.trend(c, asOf: asOf, estimate: e, series: s).suggestion)
+        }
+        XCTAssertEqual(try run(cat({ $0.weightKg = 4.2; $0.weightLog = entries([(-7, 4), (0, 4.2)]) })).stops, [.rapidWeightChange])
+        XCTAssertEqual(try run(cat({ $0.weightKg = 4.2; $0.weightLog = entries([(-6, 4), (0, 4.2)]) })).stops, [])
+        XCTAssertEqual(try run(cat({ $0.weightKg = 1.5; $0.weightLog = entries([(-14, 1.5), (0, 1.5)]) }, { $0.approxAgeYears = 0.3 })).stops, [.kittenNotGrowing])
+        let fast = try run(cat({ $0.weightKg = 5.7; $0.goal = .loss; $0.targetKcal = 100; $0.weightLog = entries([(-14, 6), (0, 5.7)]) }, { $0.bcs = 8 }))
+        XCTAssertEqual(fast.stops, []); XCTAssertEqual(fast.suggestion?.action, .increase); XCTAssertEqual(fast.suggestion?.reason, .lossTooFast)
+        let floor = try XCTUnwrap(fast.estimate.floorKcal)
+        near(fast.suggestion?.suggestedKcal, floor); XCTAssertGreaterThan(floor, 110)
+        let slow = try run(cat({ $0.weightKg = 4.06; $0.goal = .gain; $0.weightLog = entries([(-21, 4), (-14, 4.02), (-7, 4.04), (0, 4.06)]) }, { $0.bcs = 4 }))
+        XCTAssertEqual(slow.suggestion?.action, SuggestionAction.none); XCTAssertEqual(slow.suggestion?.reason, .onTrack)
+        let reached = try run(cat({ $0.weightKg = 4.5; $0.goal = .loss; $0.weightLog = entries([(-28, 4.5), (-14, 4.5), (0, 4.5)]) },
+                                  { $0.bcs = 7; $0.idealWeightKg = 4.5; $0.idealWeightSource = .veterinarian }))
+        XCTAssertEqual(reached.suggestion?.action, .switchToMaintenance); XCTAssertEqual(reached.suggestion?.reason, .idealWeightReached)
     }
 }

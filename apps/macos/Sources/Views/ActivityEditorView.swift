@@ -36,8 +36,8 @@ struct ActivityEditorView: View {
                 if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Theme.alert) }
                 HStack {
                     Button(l.t("activities.save")) { if save() { dismiss() } }
-                        .buttonStyle(.borderedProminent).tint(Theme.sakuraInk).disabled(!canSave)
-                    Button(l.t("common.cancel")) { dismiss() }
+                        .buttonStyle(.borderedProminent).tint(Theme.accentFill).keyboardShortcut(.defaultAction).disabled(!canSave)
+                    Button(l.t("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
         }.formStyle(.grouped).frame(width: 540, height: 560)
@@ -52,6 +52,7 @@ struct ActivityEditorView: View {
         do { try store.save(plan); return true } catch { self.error = l.error(error); return false }
     }
     private func syncUnsaved() {
-        store.unsaved.register(owner: Self.owner, hasChanges: activities != store.plan.activities) { save() }
+        // Text in a share field that never parsed is an edit too, although the list is unchanged (as in the cat editor).
+        store.unsaved.register(owner: Self.owner, hasChanges: activities != store.plan.activities || !invalidFields.isEmpty) { save() }
     }
 }

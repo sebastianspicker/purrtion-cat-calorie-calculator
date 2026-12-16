@@ -9,4 +9,5 @@ export * from './nutrition.js';
 export * from './calculation.js';
 export * from './messages.js';
 export * from './export.js';
+export * from './sample.js';
 export { model as energyModel } from './generated/model.js';

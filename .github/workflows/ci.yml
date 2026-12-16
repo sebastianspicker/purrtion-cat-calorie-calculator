@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -20,12 +20,28 @@ jobs:
         with:
           python-version: '3.12'
       - run: python tests/test_source_archive.py
+  # One job per engine, so a failure in one does not hide the others. WebKit is Safari's engine; testers on Macs default to Safari.
+  browser:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - run: pip install -r tests/requirements.txt
-      - run: python -m playwright install --with-deps chromium webkit firefox
-      - run: python tests/browser_smoke.py
-      # WebKit is Safari's engine; testers on Macs default to Safari.
-      - run: python tests/browser_smoke.py --engine webkit
-      - run: python tests/browser_smoke.py --engine firefox
+      - run: python -m playwright install --with-deps ${{ matrix.engine }}
+      - run: python tests/browser_smoke.py --engine ${{ matrix.engine }}
   macos:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]')
     runs-on: macos-15
@@ -34,5 +50,8 @@ jobs:
       - run: swift --version
       - run: ./script/sync_shared.sh --check
       - run: swift test
+      # The configuration testers get. The script checks the staged bundle: sample plan present, signature valid.
       - run: ./script/build_and_run.sh --build-only
+        env:
+          CONFIGURATION: release
       # GUI launch/visual checks and Developer ID signing are intentionally separate.

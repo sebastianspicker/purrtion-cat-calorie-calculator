@@ -1,4 +1,4 @@
-import { parsePlanJSON, planToJSON, planToCSV, todayLocalISO, roundToEditorPrecision, MAX_IMPORT_BYTES, energyModel } from '../../../packages/core/src/index.js';
+import { parsePlanJSON, planFileText, planToJSON, planToCSV, todayLocalISO, roundToEditorPrecision, MAX_IMPORT_BYTES, energyModel } from '../../../packages/core/src/index.js';
 import { h, button, full, download, errorText, notice, type NoticeKind } from './dom.js';
 import { PlanStore } from './store.js';
 import { t, initLocale, setLocale, getLocale, type UiKey } from './i18n.js';
@@ -24,16 +24,19 @@ function applyTheme(theme: Theme): void {
 
 async function boot(): Promise<void> {
   initLocale();
+  document.documentElement.lang = getLocale(); // before anything can fail: the failure screen is in this language too
   // Kept in memory too, so the choice survives a re-render when storage is blocked.
   let theme = savedTheme();
   applyTheme(theme);
   const root = document.querySelector<HTMLElement>('#app')!;
   const response = await fetch(new URL('../../../shared/default-plan.json', import.meta.url));
   if (!response.ok) throw new Error(t('boot.sampleMissing'));
-  const store = new PlanStore(parsePlanJSON(await response.text()));
+  const store = new PlanStore(parsePlanJSON(await response.text()), todayLocalISO);
   let page: Page = { kind: 'household' };
   let flash: { text: string; kind: NoticeKind } | null = null;
   let hatOn = false; const brandClicks: number[] = [];
+  let renderTurn = 0;
+  const notices = h('div', { id: 'app-notices', 'aria-live': 'polite' });
   const isDirty = () => Boolean(root.querySelector('form[data-dirty="true"]'));
   window.addEventListener('beforeunload', event => { if (isDirty() || store.unsaved || document.querySelector('dialog[open]')) { event.preventDefault(); event.returnValue = ''; } });
   // Discarding after another tab saved shows that tab's plan at once, so no stale form or missing banner survives behind a dialog.
@@ -46,8 +49,8 @@ async function boot(): Promise<void> {
       const file = input.files?.[0]; if (!file) return;
       try {
         if (file.size > MAX_IMPORT_BYTES) throw new Error(t('import.tooLarge'));
-        const next = roundToEditorPrecision(parsePlanJSON(await file.text()));
-        if (!confirm(t('import.confirm', { name: next.name, count: String(next.cats.length) }))) return;
+        const next = roundToEditorPrecision(parsePlanJSON(planFileText(await file.arrayBuffer())));
+        if (!confirm(next.cats.length === 1 ? t('import.confirmOne', { name: next.name }) : t('import.confirm', { name: next.name, count: String(next.cats.length) }))) return;
         if (store.commit(next, true)) ctx.notify(t('import.done', { name: next.name }), 'success');
         page = { kind: 'household' }; render();
       } catch (error) {
@@ -78,7 +81,10 @@ async function boot(): Promise<void> {
   function render(): void {
     if (page.kind === 'cat' && !store.plan.cats.some(c => c.id === (page as { kind: 'cat'; id: string }).id)) page = { kind: 'household' };
     document.documentElement.lang = getLocale();
-    document.title = t('app.title');
+    // The household view carries the full title; the other views name themselves, so browser tabs can be told apart.
+    const view = page.kind === 'cat' ? store.plan.cats.find(c => c.id === (page as { kind: 'cat'; id: string }).id)!.name
+      : page.kind === 'foods' ? t('nav.foods') : page.kind === 'method' ? t('nav.method') : null;
+    document.title = view === null ? t('app.title') : `${view} – Purrtion`;
     document.querySelector('.skip-link')!.textContent = t('app.skip');
     const locale = getLocale();
     const languages = h('div', { class: 'switcher', role: 'group', 'aria-label': t('app.language') },
@@ -112,25 +118,37 @@ async function boot(): Promise<void> {
     const shown = flash; flash = null;
     const storeNotice = store.notice ? notice(t(`store.${store.notice}` as UiKey), store.notice === 'external-conflict' || store.notice === 'save-conflict' ? 'warning' : 'error') : null;
     const main = h('main', { id: 'main-content', tabindex: '-1', class: 'main-content' },
-      h('div', { id: 'app-notices', 'aria-live': 'polite' }, storeNotice, shown ? notice(shown.text, shown.kind) : null),
-      h('div', { id: 'import-error' }), content,
-      h('footer', { class: 'page-footer' }, h('p', null, t('app.footer')),
-        h('p', null, t('app.build', buildInfo), ' · ', h('a', { href: reportUrl, target: '_blank', rel: 'noopener noreferrer' }, t('app.report')))));
+      notices, h('div', { id: 'import-error' }), content,
+      h('footer', { class: 'page-footer' }, h('p', null, t('app.footer')), h('p', null, t('app.build', buildInfo)),
+        h('p', null, h('a', { href: reportUrl, target: '_blank', rel: 'noopener noreferrer' }, t('app.report')))));
     // Re-rendering removes the focused control (Save, Delete, a language button); keep keyboard focus in the page,
     // at the top of the main region, where the notices that report the result are read first.
     const hadFocus = root.contains(document.activeElement);
     root.replaceChildren(h('div', { class: 'app-shell' }, sidebar, h('div', { class: 'workspace' }, toolbar, main)));
+    // The live region is the same node on every render. It goes into the document empty and is filled a frame later: a region that
+    // arrives already holding its text is generally not announced. Only the newest render fills it.
+    notices.replaceChildren();
+    const turn = ++renderTurn;
+    requestAnimationFrame(() => {
+      if (turn === renderTurn) notices.replaceChildren(...[storeNotice, shown ? notice(shown.text, shown.kind) : null].filter((n): n is HTMLElement => n !== null));
+    });
     if (hadFocus) main.focus({ preventScroll: true });
   }
   // Cross-tab sync: reload when nothing is being edited; otherwise warn that saving overwrites the other tab's change.
-  window.addEventListener('storage', event => {
-    const result = store.external(event.key, event.newValue, isDirty() || Boolean(document.querySelector('dialog[open]')));
+  const editing = () => isDirty() || Boolean(document.querySelector('dialog[open]'));
+  function react(result: ReturnType<PlanStore['external']>): void {
     if (result === 'reloaded') { flash = { text: t('sync.updated'), kind: 'note' }; render(); }
-    else if (result === 'conflict' || result === 'unreadable') {
+    // "How it works" offers the export of unreadable data, so that page is drawn again when nothing on it is being edited.
+    else if (result === 'unreadable' && page.kind === 'method' && !editing()) render();
+    else if (result === 'conflict' || result === 'unreadable' || result === 'cleared') {
+      renderTurn += 1; // a fill still waiting for its frame would put an older notice back
       const box = root.querySelector('#app-notices');
-      box?.replaceChildren(notice(t(`store.${store.notice}` as UiKey), result === 'conflict' ? 'warning' : 'error'));
+      box?.replaceChildren(...(store.notice ? [notice(t(`store.${store.notice}` as UiKey), result === 'conflict' ? 'warning' : 'error')] : []));
     }
-  });
+  }
+  window.addEventListener('storage', event => react(store.storageEvent(event.key, editing())));
+  // A page restored from the back/forward cache gets no storage events: compare with what storage holds now.
+  window.addEventListener('pageshow', event => { if (event.persisted) react(store.checkMissed(editing())); });
   render();
 }
 void boot().catch(error => {

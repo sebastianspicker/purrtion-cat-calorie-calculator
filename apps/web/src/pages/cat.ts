@@ -1,10 +1,10 @@
-import { calculatePlan, staleTrendDate, defaultProfile, catIcons, todayLocalISO, daysBetween, birthDateFromAge, energyModel, addWeighIn, removeWeighIn, byDateThenId, chronicMedicalFlags, acuteMedicalFlags, medicalFlags,
+import { calculatePlan, staleTrendDate, defaultProfile, reproductionRelevant, catIcons, todayLocalISO, daysBetween, birthDateFromAge, energyModel, addWeighIn, removeWeighIn, byDateThenId, chronicMedicalFlags, acuteMedicalFlags, medicalFlags,
   type Cat, type CatResult, type Goal, type TargetSource, type Meal, type WeightEntry, type Profile, type MedicalFlag,
   type CatIcon, type Sex, type Neutered, type Lifestyle, type MuscleCondition, type ReproductionStatus, type Stage, type IdealWeightSource } from '../../../../packages/core/src/index.js';
 import { h, removeButton, fill, button, field, selectField, radioGroup, checkbox, formNumber, optionalNumber, wholeKcal, formText, newId, markDirty, errorText,
-  notice, chip, refill, table, setValue, decimal, inputNumber, type Child } from '../dom.js';
-import { t, msg, num, dateText, type UiKey } from '../i18n.js';
-import { createEstimateView } from '../estimate.js';
+  notice, chip, refill, table, setValue, decimal, inputNumber, dateValue, type Child } from '../dom.js';
+import { t, msg, num, signed, dateText, type UiKey } from '../i18n.js';
+import { createEstimateView, idealWeightToStore } from '../estimate.js';
 import { weightChart } from '../chart.js';
 import { avatar } from '../mascot.js';
 import { catIconSvg } from '../cat-icons.js';
@@ -51,12 +51,12 @@ const goalChoices = (): [Goal, string][] => [['loss', t('goal.loss')], ['maintai
 const sourceChoices = (): [TargetSource, string][] => [['provisional', t('source.provisional')], ['owner', t('source.owner')], ['veterinarian', t('source.veterinarian')]];
 const sexChoices = (): [Sex, string][] => [['unknown', t('sex.unknown')], ['female', t('sex.female')], ['male', t('sex.male')]];
 const neuterChoices = (): [Neutered, string][] => [['unknown', t('neutered.unknown')], ['yes', t('neutered.yes')], ['no', t('neutered.no')]];
-const mcsChoices = (): [string, string][] => [['', t('mcs.none')], ['normal', t('mcs.normal')], ['mild', t('mcs.mild')], ['moderate', t('mcs.moderate')], ['severe', t('mcs.severe')]];
+export const mcsChoices = (): [string, string][] => [['', t('mcs.none')], ['normal', t('mcs.normal')], ['mild', t('mcs.mild')], ['moderate', t('mcs.moderate')], ['severe', t('mcs.severe')]];
 const reproChoices = (): [ReproductionStatus, string][] => [['none', t('repro.none')], ['gestation', t('repro.gestation')], ['lactation', t('repro.lactation')]];
 const integerChoices = (max: number, empty: string): [string, string][] => [['', empty], ...Array.from({ length: max }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])];
 
-/** Pregnancy and lactation apply only to a cat that is not male and not neutered (the wizard uses the same rule). */
-export const reproductionRelevant = (sex: string, neutered: string): boolean => sex !== 'male' && neutered !== 'yes';
+/** Pregnancy and lactation apply only to a cat that is not male and not neutered (the wizard and the load normaliser use the same rule). */
+export { reproductionRelevant };
 export function catPage(ctx: AppContext, id: string): HTMLElement {
   const cat = ctx.store.plan.cats.find(c => c.id === id)!;
   // Re-read at each update: a page left open past midnight must not compute for yesterday.
@@ -86,7 +86,12 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const approxField = field(t('profile.approxAge'), 'cat-age-years', p.approxAgeYears ?? '', { numeric: true, maxDecimals: 2, required: false, unit: t('unit.years'), help: t('profile.approxAge.help') });
   const neuterDate = field(t('profile.neuteredDate'), 'cat-neutered-date', p.neuteredDate ?? '', { type: 'date', required: false, help: t('profile.neuteredDate.help') });
   // As the wizard and the Mac app: no date can lie in the future (the engine would ignore it). Refreshed by update(), so a page open past midnight accepts today.
-  const dateMax = () => { for (const box of [birthField, neuterDate, logDate]) box.querySelector('input')!.max = asOf; };
+  const dateMax = () => {
+    for (const box of [birthField, neuterDate, logDate]) box.querySelector('input')!.max = asOf;
+    // The weigh-in date starts as today and follows the calendar until the user sets it: a page left open overnight must not date
+    // the next weigh-in on the day the page was opened. Set without an event, so the form does not count as edited.
+    if (!logDateSet) logDate.querySelector('input')!.value = asOf;
+  };
   const adultWeight = field(t('weights.expectedAdult'), 'cat-adult-weight', p.expectedAdultWeightKg ?? '', { numeric: true, maxDecimals: 3, required: false, unit: 'kg', help: t('weights.expectedAdult.help') });
   const r = p.reproduction;
   const litter = selectField(t('repro.litter'), 'repro-litter', r.litterSize === null ? '' : String(r.litterSize), integerChoices(12, t('repro.notEntered')));
@@ -148,15 +153,18 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   const logError = h('p', { class: 'form-error', role: 'alert' });
   const logBcs = selectField(t('log.bcs'), 'log-bcs', '', integerChoices(9, t('log.bcsNone')));
   const logDate = field(t('log.date'), 'log-date', asOf, { type: 'date', required: false });
+  let logDateSet = false;
+  logDate.querySelector('input')!.addEventListener('input', () => { logDateSet = true; });
   const logWeight = field(t('log.weight'), 'log-weight', '', { numeric: true, maxDecimals: 3, required: false, unit: 'kg' });
   dateMax();
   function addEntry(): void {
     try {
       // The page may have been open since before midnight: today's weigh-in must not count as a future date.
       const today = todayLocalISO(); logDate.querySelector('input')!.max = today;
+      if (!logDateSet) logDate.querySelector('input')!.value = today;
       const date = formText(form, 'log-date'); const weightKg = decimal(formText(form, 'log-weight'), t('log.weight'), 3);
       if (!date) throw new Error(t('log.dateRequired'));
-      if (daysBetween(date, today) < 0) throw new Error(t('log.dateFuture'));
+      if (daysBetween(dateValue(date, t('log.date')), today) < 0) throw new Error(t('log.dateFuture'));
       if (weightKg < limits.weightKgMin || weightKg > limits.weightKgMax) throw new Error(t('log.weightRange', { min: num(limits.weightKgMin), max: num(limits.weightKgMax) }));
       // One weigh-in per day: an entry on the same date is replaced, after asking.
       const others = log.filter(e => e.date !== date);
@@ -196,7 +204,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
 
   form.append(error, h('div', { class: 'form-actions sticky-actions' }, h('button', { class: 'button primary', type: 'submit' }, t('cat.save')),
     button(t('cat.discard'), () => {
-      if (!confirm(t('cat.discardConfirm'))) return;
+      // Discard re-reads the stored plan, which also drops a change that never reached storage (a refused save, made here or on another page): say so.
+      if (!confirm(t(ctx.store.unsaved ? 'cat.discardAllConfirm' : 'cat.discardConfirm'))) return;
       form.dataset.dirty = 'false';
       ctx.store.discardEdits(true);
       ctx.render();
@@ -221,7 +230,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     if (years !== null && years > 30) throw new Error(t('error.approxAgeRange'));
     // Saving "approximate" with no age would silently clear a birth date the cat had.
     if (mode === 'approx' && years === null) throw new Error(t('error.approxAgeMissing'));
-    if (mode === 'birth' && formText(form, 'cat-birth') && daysBetween(formText(form, 'cat-birth'), todayLocalISO()) < 0) throw new Error(t('wizard.age.future'));
+    if (mode === 'birth' && formText(form, 'cat-birth') && daysBetween(dateValue(formText(form, 'cat-birth'), t('profile.birthDate')), todayLocalISO()) < 0) throw new Error(t('wizard.age.future'));
+    if (neutered === 'yes' && formText(form, 'cat-neutered-date')) dateValue(formText(form, 'cat-neutered-date'), t('profile.neuteredDate'));
     const profile: Profile = {
       birthDate: mode === 'birth' ? formText(form, 'cat-birth') || null : years === null ? null : birthDateFromAge(years, asOf),
       approxAgeYears: null,
@@ -253,6 +263,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   // ---- Live panel ----
   const estimateView = createEstimateView();
   const useNote = h('p', { class: 'caption', 'aria-live': 'polite' });
+  /** The target the note below the button speaks of, while it is still the target in the form. */
+  let appliedTarget: number | null = null;
   const useButton = button(t('use.button'), () => useEstimate(), 'button primary');
   const nutritionBox = h('section', { class: 'panel-block nutrition' });
   const portionBox = h('section', { class: 'panel-block portions' });
@@ -267,29 +279,30 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   }
   function useEstimate(): void {
     const e = current?.result.estimate; if (!e || e.startKcal === null || !current) return;
-    const kcal = wholeKcal(e.startKcal);
+    const kcal = wholeKcal(e.startKcal, e.floorKcal);
     const vet = vetTarget();
     // With the weight-loss equation on a BCS-estimated ideal weight, that ideal weight is stored too (source: estimate).
-    const storeIbw = e.equation === 'weight-loss-aaha' && e.idealWeight?.source === 'bcs-estimate' ? Math.round(e.idealWeight.kg * 100) / 100 : null;
+    const storeIbw = idealWeightToStore(e);
     const text = (vet ? t('use.confirmVet', { kcal: num(kcal, 0) }) : t('use.confirm', { kcal: num(kcal, 0) }))
       + (storeIbw === null ? '' : `\n\n${t('use.confirmIbw', { kg: num(storeIbw, 2) })}`);
     if (!confirm(text)) return;
     setValue(form, 'cat-target', String(kcal)); setValue(form, 'cat-target-source', 'provisional');
     if (storeIbw !== null) { setValue(form, 'cat-ideal', inputNumber(storeIbw)); setValue(form, 'cat-ideal-source', 'estimate'); }
     dirty();
-    useNote.textContent = t('use.applied', { kcal: num(kcal, 0) }); update();
+    appliedTarget = kcal; useNote.textContent = t('use.applied', { kcal: num(kcal, 0) }); update();
   }
   function applySuggestion(): void {
     const s = current?.result.trend.suggestion; if (!s || !current) return;
     const vet = vetTarget();
-    const kcal = s.suggestedKcal === null ? null : wholeKcal(s.suggestedKcal);
+    const kcal = s.suggestedKcal === null ? null : wholeKcal(s.suggestedKcal, current.result.estimate.floorKcal);
     const what = s.action === 'switch-to-maintenance'
       ? kcal === null ? t('suggest.toMaintainOnly') : t('suggest.toMaintain', { kcal: num(kcal, 0) })
       : t('suggest.newTarget', { kcal: num(kcal ?? 0, 0) });
-    if (!confirm(`${what}\n\n${vet ? t('suggest.confirmVet') : t('suggest.confirm')}`)) return;
+    // Without a kcal value only the goal changes: the target and its source stay, so nothing is said about them.
+    if (!confirm(kcal === null ? what : `${what}\n\n${vet ? t('suggest.confirmVet') : t('suggest.confirm')}`)) return;
     if (s.action === 'switch-to-maintenance') setValue(form, 'cat-goal', 'maintain');
     if (kcal !== null) { setValue(form, 'cat-target', String(kcal)); setValue(form, 'cat-target-source', 'provisional'); }
-    dirty(); useNote.textContent = t('use.appliedSuggestion'); update();
+    dirty(); appliedTarget = kcal; useNote.textContent = t('use.appliedSuggestion'); update();
   }
 
   function renderTrend(result: CatResult): void {
@@ -300,15 +313,16 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     const applicable = s !== null && ((s.action === 'increase' || s.action === 'decrease') && s.suggestedKcal !== null || s.action === 'switch-to-maintenance');
     refill(trendBox, h('h3', null, t('trend.title')),
       h('dl', { class: 'stat-list' },
-        h('dt', null, t('trend.rate')), h('dd', null, tr.ratePercentPerWeek === null ? t('trend.notEnough') : t('trend.ratePercent', { value: num(tr.ratePercentPerWeek, 2) })),
-        h('dt', null, t('trend.change')), h('dd', null, tr.change28dPercent === null ? t('trend.notEnough') : t('trend.percent', { value: num(tr.change28dPercent, 1) })),
+        h('dt', null, t('trend.rate')), h('dd', null, tr.ratePercentPerWeek === null ? t('trend.notEnough') : t('trend.ratePercent', { value: signed(tr.ratePercentPerWeek, 2) })),
+        h('dt', null, t('trend.change')), h('dd', null, tr.change28dPercent === null ? t('trend.notEnough') : t('trend.percent', { value: signed(tr.change28dPercent, 1) })),
         h('dt', null, t('trend.cadence')), h('dd', null, t('trend.every', { days: String(tr.nextWeighInDays) })),
-        h('dt', null, t('trend.next')), h('dd', { 'data-testid': 'next-weigh-in' }, due === null ? t('trend.nextNow') : due <= 0 ? t('trend.due') : t('trend.inDays', { days: String(due) }))),
+        h('dt', null, t('trend.next')), h('dd', { 'data-testid': 'next-weigh-in' }, due === null ? t('trend.nextNow') : due <= 0 ? t('trend.due') : due === 1 ? t('trend.inOneDay') : t('trend.inDays', { days: String(due) }))),
       stale ? notice(t('trend.stale', { date: dateText(stale) }), 'warning') : null,
       s ? h('div', { class: `suggestion action-${s.action}` }, h('p', null, h('strong', null, msg(`action.${s.action}`)), ' ', msg(`reason.${s.reason}`)),
-        s.suggestedKcal !== null ? h('p', null, t('suggest.kcal', { kcal: num(wholeKcal(s.suggestedKcal), 0) })) : null,
+        s.suggestedKcal !== null ? h('p', null, t('suggest.kcal', { kcal: num(wholeKcal(s.suggestedKcal, result.estimate.floorKcal), 0) })) : null,
         applicable ? button(t('suggest.apply'), applySuggestion, 'button') : null)
-        : h('p', { class: 'caption' }, result.estimate.status === 'ok' ? t('trend.noSuggestionData') : t('trend.noSuggestionStatus')));
+        // Kittens have an ok estimate but never get suggestions (the engine suggests for adults and seniors only): the weigh-in span would not help them.
+        : h('p', { class: 'caption' }, result.estimate.status === 'ok' && (result.estimate.stage === 'adult' || result.estimate.stage === 'senior') ? t('trend.noSuggestionData') : t('trend.noSuggestionStatus')));
   }
   function renderNutrition(result: CatResult): void {
     const n = result.nutrition;
@@ -317,7 +331,8 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
     if (n.status === 'not-applicable') { fill(nutritionBox); return; }
     if (n.status === 'incomplete-data') {
       const names = n.missingFoodIds.map(fid => ctx.store.plan.foods.find(f => f.id === fid)?.name ?? fid);
-      fill(nutritionBox, h('h3', null, t('nutrition.title')), h('p', { class: 'caption' }, msg('nutrition.incomplete-data')),
+      // No food named: every food has its analysis, but the foods supply no energy (ENGINE.md §7, kcal ≤ 0).
+      fill(nutritionBox, h('h3', null, t('nutrition.title')), h('p', { class: 'caption' }, names.length ? msg('nutrition.incomplete-data') : t('nutrition.noEnergy')),
         names.length ? h('p', { class: 'caption' }, t('nutrition.missing', { foods: names.join(', ') })) : null); return;
     }
     fill(nutritionBox, h('h3', null, t('nutrition.title')), h('dl', { class: 'stat-list' },
@@ -367,8 +382,10 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
       estimateView.update(c, result, asOf);
       // Only an ok estimate is offered as a target; reference-only figures stay with the veterinarian (parity with the Mac app).
       const e = result.estimate, usable = e.status === 'ok' && e.startKcal !== null;
+      // "Target set to N kcal/day" must not outlive what it describes: a referral shows no kcal, and a retyped target is another number.
+      if (!usable || (appliedTarget !== null && c.targetKcal !== appliedTarget)) { useNote.textContent = ''; appliedTarget = null; }
       useButton.disabled = !usable;
-      useButton.textContent = usable ? t('use.buttonKcal', { kcal: num(wholeKcal(e.startKcal!), 0) }) : t('use.button');
+      useButton.textContent = usable ? t('use.buttonKcal', { kcal: num(wholeKcal(e.startKcal!, e.floorKcal), 0) }) : t('use.button');
       useButton.title = usable ? '' : t('use.disabled');
       renderPortions(c, result); renderNutrition(result); renderTrend(result);
     } catch (err) {
@@ -384,6 +401,10 @@ export function catPage(ctx: AppContext, id: string): HTMLElement {
   markDirty(form);
   form.addEventListener('input', update); form.addEventListener('change', update);
   form.querySelector('[name="cat-ideal"]')!.addEventListener('change', renderLog);
+  // An emptied ideal weight hides the source choice; a weight typed afterwards is the user's own entry, not the estimate that was removed.
+  form.querySelector<HTMLInputElement>('[name="cat-ideal"]')!.addEventListener('input', event => {
+    if ((event.currentTarget as HTMLInputElement).value.trim() === '') setValue(form, 'cat-ideal-source', 'veterinarian');
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     try {

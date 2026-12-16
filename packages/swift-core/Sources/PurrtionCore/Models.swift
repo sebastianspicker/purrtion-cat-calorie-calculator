@@ -189,7 +189,7 @@ public struct Profile: Codable, Equatable, Sendable {
         try c.encodeNullable(birthDate, forKey: .birthDate); try c.encodeNullable(approxAgeYears, forKey: .approxAgeYears)
         try c.encode(sex, forKey: .sex); try c.encode(neutered, forKey: .neutered); try c.encodeNullable(neuteredDate, forKey: .neuteredDate)
         try c.encodeNullable(lifestyle, forKey: .lifestyle); try c.encodeNullable(bcs, forKey: .bcs); try c.encodeNullable(mcs, forKey: .mcs)
-        try c.encodeNullable(idealWeightKg, forKey: .idealWeightKg); try c.encodeNullable(idealWeightSource, forKey: .idealWeightSource)
+        try c.encodeNullable(idealWeightKg, forKey: .idealWeightKg); try c.encodeNullable(idealWeightKg == nil ? nil : idealWeightSource ?? .veterinarian, forKey: .idealWeightSource) // never null beside a weight (ENGINE.md §1)
         try c.encodeNullable(expectedAdultWeightKg, forKey: .expectedAdultWeightKg)
         try c.encode(reproduction, forKey: .reproduction); try c.encode(medical, forKey: .medical); try c.encode(endOfLife, forKey: .endOfLife)
         try c.encodeNullable(verifiedIntakeKcal, forKey: .verifiedIntakeKcal)

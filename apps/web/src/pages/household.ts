@@ -12,21 +12,24 @@ export function household(ctx: AppContext): HTMLElement {
   const foodName = (id: string) => plan.foods.find(f => f.id === id)?.name ?? id;
   const bowls = h('section', { class: 'bowls', 'aria-label': t('home.bowls') }, ...plan.cats.map(cat => {
     const r = result.cats.find(c => c.id === cat.id)!;
-    const fixed = cat.meals.length ? t('home.fixedSummary', { count: String(cat.meals.length), grams: num(r.fixedGrams, 0) }) : t('home.noFixed');
+    const fixed = cat.meals.length === 1 ? t('home.fixedSummaryOne', { grams: num(r.fixedGrams, 0) })
+      : cat.meals.length ? t('home.fixedSummary', { count: String(cat.meals.length), grams: num(r.fixedGrams, 0) }) : t('home.noFixed');
     return h('article', { class: 'bowl sticker' },
       h('header', { class: 'bowl-head' }, avatar(cat.id, 44, cat.icon), h('h2', null, cat.name)),
       h('p', { class: 'bowl-number' }, h('span', { 'data-testid': `dry-${cat.id}` }, String(r.balanceGramsRounded), h('span', { class: 'unit' }, ' g'))),
       h('p', { class: 'bowl-food' }, foodName(r.balanceFoodId)),
       h('p', { class: 'bowl-fixed' }, fixed),
-      h('div', { class: 'chip-row' }, chip(msg(`status.${r.estimate.status}`), `status-${r.estimate.status}`), chip(t('home.target', { kcal: num(cat.targetKcal, 0) }))),
+      h('div', { class: 'chip-row' }, chip(msg(`status.${r.estimate.status}`), `status-${r.estimate.status}`), r.estimate.status === 'refer' ? null : chip(t('home.target', { kcal: num(cat.targetKcal, 0) }))),
       button(t('home.open', { name: cat.name }), () => ctx.navigate({ kind: 'cat', id: cat.id }), 'button subtle bowl-open'));
   }));
-  const prepare = h('section', { class: 'section sticker prepare' }, h('h2', null, t('home.prepare')),
+  // One number for the household only when every cat gets the same balance food: grams of different foods are never added (CALCULATIONS.md).
+  const oneFood = result.totals.balanceByFood.length === 1;
+  const prepare = h('section', { class: 'section sticker prepare', 'data-testid': 'prepare' }, h('h2', null, t('home.prepare')),
     h('ul', { class: 'prepare-list' }, ...result.totals.balanceByFood.map(b => h('li', null,
       h('span', { class: 'prepare-food' }, foodName(b.foodId)), h('span', { class: 'prepare-grams' }, `${b.gramsRounded} g`)))),
-    h('p', { class: 'prepare-total' }, h('span', null, t('home.total')),
-      h('strong', { 'data-testid': 'total-dry' }, String(result.totals.balanceGramsRounded), h('span', { class: 'unit' }, ' g'))),
-    h('p', { class: 'caption' }, t('home.prepareHelp', { grams: num(result.totals.balanceGramsExact, 1) })));
+    oneFood ? h('p', { class: 'prepare-total' }, h('span', null, t('home.total')),
+      h('strong', { 'data-testid': 'total-dry' }, String(result.totals.balanceGramsRounded), h('span', { class: 'unit' }, ' g'))) : null,
+    h('p', { class: 'caption' }, oneFood ? t('home.prepareHelp', { grams: num(result.totals.balanceGramsExact, 1) }) : t('home.prepareHelpFoods')));
   const mealRows = plan.cats.flatMap(cat => cat.meals.map(meal => [cat.name, meal.label, foodName(meal.foodId), `${num(meal.grams, 1)} g`]));
   const meals = h('section', { class: 'section' }, h('h2', null, t('home.schedule')),
     mealRows.length ? table([t('home.col.cat'), t('home.col.meal'), t('home.col.food'), t('home.col.eaten')], mealRows, t('home.schedule'))

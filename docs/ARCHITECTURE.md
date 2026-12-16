@@ -95,9 +95,13 @@ sequenceDiagram
 ```
 
 The sample plan (steps 3–4) is always loaded: it is what an empty browser shows and what
-"Reset to the sample plan" restores. Step 6 falls back to `purrtion.plan.v1` when the v2 key is
+"Reset to the sample plan" restores. Its birth, neutering and weigh-in dates are written for
+2026-10-09 and are moved to sit relative to today whenever it is used (`sampleAsOf`; on the Mac
+`PlanCodec.sample(asOf:)`), so the example never shows stale weigh-ins. Step 6 falls back to `purrtion.plan.v1` when the v2 key is
 absent. In recovery mode (step 10) the app shows the sample and refuses to save over the damaged
-text until the user imports or resets, which first copies it to `purrtion.plan.v2.recovery`.
+text until the user imports or resets, which first copies it to `purrtion.plan.v2.recovery`. Recovery mode also ends
+when that text is removed from storage with the browser's own tools: nothing is left to protect, and nothing is
+written back.
 Step 12 happens in `household()`; every page recalculates the whole plan on each render, with today's
 local date passed in so the core stays deterministic.
 
@@ -277,20 +281,31 @@ A future schema needs an explicit migration and new golden cases, not field gues
 | Where | Key or path | Notes |
 | --- | --- | --- |
 | Browser plan | `localStorage` `purrtion.plan.v2` | If absent, `purrtion.plan.v1` is read and migrated in memory. The v1 key is never deleted. |
-| Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the Method page exports it. |
-| Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the Method page exports it. Never overwrites `.recovery`. |
+| Browser recovery | `purrtion.plan.v2.recovery` | Unreadable saved data, written only when the user explicitly replaces it (import or reset); the "How it works" page exports it. |
+| Browser previous plan | `purrtion.plan.v2.previous` | The readable plan that the last import or reset replaced; the "How it works" page exports it. Never overwrites `.recovery`. What is kept is what storage holds at that moment (another tab may have saved since this one last read it), under the key that fits it: readable text here, unreadable text under `.recovery`. If the import's own write fails, the earlier copy is put back. |
 | Browser language | `purrtion.locale` | `en` or `de`; otherwise the browser language, German if it starts with "de". |
-| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json`. Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest; a plan that only reached memory is backed up too). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. |
+| Browser theme | `purrtion.theme` | `light` or `dark`; absent means "match the system". |
+| Mac plan | `~/Library/Application Support/Purrtion/plan.json` | Before the first v2 write over a v1 file it is copied to `plan-v1-backup.json` (`plan-v1-backup-<time>.json` when that name is taken). Explicitly replacing a saved plan keeps a timestamped backup (`plan-backup-*.json`, the five newest, each dated when it was made; a plan that only reached memory is backed up too; replacing the file with the plan it already holds makes no copy). A copy of an unreadable file (`plan-recovery-*.json`) is never pruned. If something else changed `plan.json` since the app read it (a restored backup, a second copy of the app), a save first copies that file to `plan-backup-*-external.json`. |
+| Mac language | the app's preferences (UserDefaults) | English, German or "System". |
 
-A `storage` event from another tab reloads the plan when there are no unsaved edits. With
-unsaved edits the in-memory plan is kept and a conflict notice is shown; saving then overwrites
-the other tab's change (no merge). Unreadable data written elsewhere enters recovery mode.
+A `storage` event from another tab reloads the plan when there are no unsaved edits. The store
+acts on what storage holds at that moment, not on the value the event carries
+(`PlanStore.storageEvent`): an event queued while this tab was writing an import or a reset
+carries an older plan. A page restored from the back/forward cache gets no such event, so it
+compares on `pageshow` (`PlanStore.checkMissed`). With unsaved edits the in-memory plan is kept
+and a conflict notice is shown; saving then overwrites the other tab's change (no merge). A
+change that was committed but did not reach storage (a save refused after a missed change, a
+failed write, an edit in recovery mode) counts as unsaved edits for this purpose until it is
+saved or explicitly discarded. Unreadable data written elsewhere enters recovery mode.
 
 A plan that is imported or loaded (browser storage, `plan.json`) has its values rounded to what the
 editors accept (`roundToEditorPrecision` / `Plan.roundedToEditorPrecision`): weights 3 decimals,
 kcal, grams and percentages 2, food energy 4. Activity shares are re-split in hundredths by largest
 remainder, so they still add up to 100 %; if rounding shares or analysis percentages would make the
 plan invalid (constituents over 100 %, moisture at 100 %), those keep their exact values.
+The same step reduces reproduction data to what the editors save: a file can mark a male or
+neutered cat as pregnant or nursing, the editors hide that field for such a cat, and the engine
+would calculate for a queen.
 The engines themselves calculate with the exact values they are given.
 
 ## Internationalisation
@@ -299,11 +314,11 @@ Languages are English and German. Engine texts come from `shared/messages.json` 
 generated tables (`messages`, and `Messages.message` on the Mac). UI strings live in
 `apps/web/src/i18n.ts` (typed key set; the German table must have the same keys) and in
 `apps/macos/Sources/Support/L10nStrings.swift` (`L10n.swift`). Numbers are formatted per locale.
-Not yet localised: validation error messages and CSV column headers (see the roadmap).
+Not yet localised: the errors for a malformed import file and the CSV column headers (see the roadmap).
 
 ## Mathematics display
 
-The estimate explanations and the Method page show formulas as MathML. The web app calls the vendored Temml (`temml.min.js`,
+The estimate explanations and the "How it works" page show formulas as MathML. The web app calls the vendored Temml (`temml.min.js`,
 loaded with a same-origin script tag) from `apps/web/src/math.ts`. Only LaTeX built by the app is
 rendered, with numbers formatted by `texNumber()`; user text is never put into LaTeX. If Temml
 is missing or fails, the LaTeX source is shown in a `<code>` element. The vendored files, their
@@ -320,7 +335,7 @@ Usage rules are in `brand/README.md`. `script/build.mjs` copies the needed files
 ## Content Security Policy
 
 `apps/web/index.html` carries a CSP meta tag: `default-src 'self'` with `script-src`, `style-src`
-and `font-src` restricted to `'self'`, `img-src 'self' data:`, `connect-src 'self'`,
+and `font-src` restricted to `'self'`, `img-src 'self'`, `connect-src 'self'`,
 `object-src 'none'`, `base-uri 'self'` and `form-action 'none'`. The development server
 (`script/serve.mjs`) sends an equivalent HTTP header that also adds `frame-ancestors 'none'`,
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. `frame-ancestors` is not
@@ -352,21 +367,25 @@ flowchart LR
 ```
 
 `npm run check` is drift checks, `tsc --noEmit`, the build and the Node tests, in that order; a
-failure stops the deploy. The Mac app is built locally only: `build_and_run.sh` stages the
-`.app` and signs it ad hoc (`codesign --sign -`). There is no Developer ID signing,
+failure stops the deploy. `build.mjs` replaces `dist/web` only if that folder carries its
+marker file and is not reached through a symbolic link. The Mac app is built locally and in CI:
+`build_and_run.sh` stages the `.app`, signs it ad hoc (`codesign --sign -`) and verifies the
+signature and the bundled sample plan. There is no Developer ID signing,
 notarisation or release upload in this repository.
 
 CI (`.github/workflows/ci.yml`) runs only on a manual run or on a pull request opened by
-Dependabot. The `web` job runs `npm ci`, `npm run check`, the source-archive test and the
-Playwright smoke test in Chromium, WebKit and Firefox; the `macos` job runs the shared-file
-check, `swift test` and `build_and_run.sh --build-only`. GitHub Pages
+Dependabot. The `web` job runs `npm ci`, `npm run check` and the source-archive test; the
+`browser` job runs the Playwright smoke test once per engine (Chromium, WebKit, Firefox), so one
+failing engine does not hide the others; the `macos` job runs the shared-file check, `swift test`
+and `build_and_run.sh --build-only` in the release configuration. GitHub Pages
 (`.github/workflows/pages.yml`) deploys only when someone runs the workflow by hand on `main`
-(a push does not deploy): it runs `npm run check` and publishes `dist/web` with the official
-Pages actions (repository setting: Pages source "GitHub Actions").
+(a push does not deploy): it runs `npm run check` and the smoke test in Chromium and WebKit, and
+publishes `dist/web` with the official Pages actions only if they pass (repository setting:
+Pages source "GitHub Actions").
 
 ## Extension points
 
-The clinical estimator exists as an opt-in, separately labelled estimate; it distinguishes an
+The clinical estimator is shown beside the plan as a separately labelled estimate, and adopting it is the user's choice; it distinguishes an
 estimate from an owner- or veterinarian-selected target and never writes `targetKcal`. Calculation
 helpers must not diagnose body condition: BCS and muscle condition are owner or veterinarian inputs.
 The weight log is a separate domain model beside the plan; meal logging should be separate as well.
@@ -397,6 +416,6 @@ In the order a newcomer would read it:
 | [apps/web/src/wizard.ts](../apps/web/src/wizard.ts) | Guided setup with Professor Purr. |
 | [apps/web/src/i18n.ts](../apps/web/src/i18n.ts) | English and German UI strings. |
 | [packages/swift-core/Sources/PurrtionCore/](../packages/swift-core/Sources/PurrtionCore/) | Swift engine; same responsibilities as `packages/core`. |
-| [apps/macos/Sources/](../apps/macos/Sources/) | SwiftUI app: `App/`, `Stores/PlanStore.swift`, `Views/`, `Support/`. |
+| [apps/macos/Sources/](../apps/macos/Sources/) | SwiftUI app: `App/`, `Stores/PlanStore.swift`, `Views/`, `Support/`. A sheet or dialog of a detail page needs `presentationTrigger` (`Support/PresentationTrigger.swift`), or it does not open; only the running app shows that. |
 | [script/](../script/) | Build, dev server, code generation, Mac build, source ZIP. |
 | [packages/core/test/](../packages/core/test/), [apps/web/test/](../apps/web/test/), [packages/swift-core/Tests/](../packages/swift-core/Tests/), [tests/](../tests/) | Node tests, Swift tests, browser smoke test. |

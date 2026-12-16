@@ -291,7 +291,7 @@ cats [19]. The 0.67 exponent already encodes much of this scaling; the engine do
   coarse, subjective input.
 
 **Engine rules (X):** no age-based energy cut. For ≥12 y use the wider upper range, require MCS and BCS entry, and
-treat unintended weight loss (≥5 % over 4 weeks, or any weight loss with BCS ≤4) as a **veterinary referral**.
+treat unintended weight loss of ≥5 % in 28 days, or faster than 2 %/week, as a **veterinary referral** (section 12.6); a slower loss on a maintenance plan gives a suggestion to raise the target by 10 %, at any BCS above 3.
 Recommend a complete senior protein check against section 9, using at least the minimum of the 75-kcal tier
 (83.3 g/1000 kcal), which is the scaled minimum $6250 / 75$ for a cat eating $75 \times \mathrm{BW}^{0.67}$.
 
@@ -522,7 +522,8 @@ Close monitoring and an appropriate diet remain necessary; the floor is not a re
   BCS changes. If MCS worsens, check protein intake and rate of loss [5].
 * Plateau: the sources give no cat-specific plateau rule beyond the 10-20 % step; metabolism may "reset at a lower rate"
   [5]. Engine (X): when the loss is slower than 0.25 %/wk over a weighing window spanning at least 21 days, decrease by
-  10 %, never below the floor; after two such steps refer to veterinarian (check disease, food measurement error, treats).
+  10 %, never below the floor. A second such step should lead to a veterinary check (disease, food measurement error, treats);
+  the app shows this as advice only, because the engine keeps no adjustment history yet (ENGINE.md §6, "Not implemented").
 * Diet: therapeutic weight-loss diets are recommended when restricting to ≤ RER; high protein spares lean mass;
   protein and fibre add satiety; high-moisture foods may help in cats; change diets over 4-7 days [4][5].
   Protein at least 5 g/kg of **target** body weight per day during loss (Hoelmkjaer; S) [13b]. Example, IBW 4.6 kg: 23 g
@@ -538,7 +539,8 @@ Close monitoring and an appropriate diet remain necessary; the floor is not a re
 ### 7.3 Underweight and weight gain
 
 * BCS ≤3/9, unexplained weight loss or low MCS are **medical** problems (disease, dental, endocrine, CKD, neoplasia).
-  Teng: HR for death 4.67 at BCS 3 [19]. Engine: refer, no calculation.
+  Teng: HR for death 4.67 at BCS 3 [19]. Engine: BCS ≤3 and severe muscle loss refer, with no calculation; rapid weight loss refers
+  through the trend rules (section 12.6); mild or moderate muscle loss does not refer.
 * BCS 4/9 healthy cat wanting to gain (e.g. after illness, with vet agreement): start $1.15 \times \mathrm{MER}(k, W)$ within
   $[1.10, 1.20] \times \mathrm{MER}(k, W)$, with start and both endpoints raised to the floor when needed (X; derived from AAHA 10-20 % adjustment steps) and review in 2 weeks; stop when BCS 5
   (or 4-5 in neutered) is reached. No evidence-based gain-rate target exists in cats; use 1 %/wk as an upper alert (X).
@@ -632,7 +634,7 @@ weight-loss diets exist [1][4]. Use this scaling in label checks (section 12.5).
 queens the reproduction minimum (75) without scaling. For cats with CKD the protein minimum is not checked, because protein for
 those cats is a veterinary decision (section 8).
 
-Other FEDIAF numbers used by the engine (per 1000 kcal, adult 75 tier | adult 100 tier | growth/reproduction): taurine wet 0.67 | 0.50 | 0.63 g,
+Other FEDIAF numbers, for reference only; the engine does not check them (per 1000 kcal, adult 75 tier | adult 100 tier | growth/reproduction): taurine wet 0.67 | 0.50 | 0.63 g,
 dry 0.33 | 0.25 | 0.25 g; fat 22.5 | 22.5 | 22.5 g; linoleic 1.67 | 1.25 | 1.38 g; calcium 1.33 | 1.00 | 2.50 g; phosphorus 0.85 | 0.64 | 2.10 g
 (maximum for phosphorus is footnote-dependent; FEDIAF cites tolerance of 1 g P/1000 kcal in healthy adult cats) [1].
 
@@ -753,7 +755,7 @@ kcal–kJ: $\text{kcal} = \text{kJ} / 4.184$ (existing repo behaviour). Example:
 
 Principle (unchanged): **the engine suggests a range and a starting point; it never silently overrides a vet-set target.**
 A target the user enters (or marks "set by vet") always wins; the engine's number is shown beside it with the difference.
-The normative rules are in `docs/ENGINE.md`; this section gives the model and its reasoning. The decisions D1-D7 from the
+The normative rules are in `docs/ENGINE.md`; this section gives the model and its reasoning. The decisions D1-D10 from the
 2026-10-09 audit are marked and explained in section 16.
 
 ### 12.1 Inputs
@@ -767,7 +769,7 @@ The normative rules are in `docs/ENGINE.md`; this section gives the model and it
 | `bcs` | 1-9 integer | required for adults; images/definitions in UI |
 | `mcs` | `normal`/`mild`/`moderate`/`severe` | optional but required ≥12 y |
 | `idealBwKg` + `idealBwSource` | number + `veterinarian`/`estimate` | stored ideal weight; a vet value, or the BCS estimate the owner adopted with a weight-loss plan (D3). Used as-is; re-derived from BCS only when empty |
-| `expectedAdultBwKg` | number | kittens; ends the kitten stage when reached |
+| `expectedAdultBwKg` | number | kittens; reaching it before 12 months keeps the kitten stage and refers for growth reassessment (D9) |
 | `repro` | `none`/`gestation`/`lactation` + `litterSize`, `lactationWeek` | queens |
 | `medical` | list of flags (CKD, DM, hyperthyroid, GI, HL, urinary, cancer, hospitalised, other) | any → reference only or referral |
 | `vetTargetKcal` | number | optional, wins |
@@ -918,7 +920,7 @@ analysis (as-fed %):
    CKD: the minimum is not checked (protein is the veterinarian's decision); a note says so.
 3. Carbohydrate: report carbohydrate % ME ($3.5\,\mathrm{NFE} / \mathrm{ME}_a$, gram-weighted over the cat's foods) and g per 100 kcal ME
    (4-step); **informational only** for healthy cats; for the diabetic flag show the iCatCare thresholds (≤12 % ME ideal; <15 % ME; <5 g/100 kcal) as vet-owned information only.
-4. Taurine/Ca/P cannot be checked without analysis; if present compare with the 75/100 tier table in 9.2 scaled by $k_{\text{actual}}$.
+4. Taurine, calcium and phosphorus are not checked: the app has no fields for them. The 75/100 tier table in 9.2, scaled by $k_{\text{actual}}$, is what a later check would use.
 5. Treats and complementary items ≤10 % (existing).
 6. Complete-and-balanced claim must be recorded as a user attestation; the app cannot assess micronutrients.
 7. Display `kcal/kg` and `g/day` with an "estimated" tag; explain that prediction error varies by food and equation; study averages are not a universal ± error bound for labels [22].
@@ -927,15 +929,15 @@ analysis (as-fed %):
 
 | Trigger | Rationale |
 | --- | --- |
-| age < 8 weeks, orphan or hand-reared | neonatal energy 130-220 kcal/kg, milk replacers; outside evidence reviewed [13] |
-| any `medical` flag, hospitalised, post-op, or on a prescription diet | section 8 (chronic flags give a reference-only calculation, acute flags a referral) |
+| age < 8 weeks (the app has no input for orphaned or hand-reared kittens; they are covered only through the age) | neonatal energy 130-220 kcal/kg, milk replacers; outside evidence reviewed [13] |
+| any `medical` flag | section 8: acute flags (hospitalised, not eating, clinical signs, hepatic lipidosis, end of life) give a referral; chronic flags, among them a prescription diet, give a reference-only calculation. There is no separate input for a cat recovering from surgery |
 | BCS ≤3/9 or MCS severe | HR 4.67 at BCS 3 [19]; emaciation requires work-up; refeeding risk [28]. BCS 9 alone is not a stop in the engine: it adds the note `overweight-consider-loss`; any clinical sign refers through the `clinical-signs` flag (last row) |
 | unintended weight change ≥5 % in 4 weeks, or any loss > 2 %/wk outside a weight-loss plan | disease signal; AAHA upper rate [5] |
 | on a weight-loss plan: loss faster than 3 %/wk, or ≥ 8 % in 28 days, or a gain ≥ 5 % in 28 days | hepatic-lipidosis safety, above the AAHA 2 %/wk alert (X, D5) |
-| verified intake of a weight-stable cat below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | a further cut would go below the floor; needs a work-up (X, D1) |
+| on a weight-loss plan (goal `loss`, ideal weight below the current weight): verified intake of a weight-stable cat below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | a further cut would go below the floor; needs a work-up (X, D1). For any other cat the verified intake is not evaluated |
 | not eating (anorexia) ≥ 24 h, any cat (flag `not-eating`, acute) | HL risk; AAHA 72 h/≤1/3 RER tube trigger is the hospital limit [4]; the single 24 h figure is X (conservative). An earlier draft distinguished 24 h (weight-loss plan or BCS ≥7) from 48 h (any cat); the engine and UI use 24 h for every cat |
 | `repro` ≠ none (pregnant/lactating) | calculation shown as reference only, plus banner: lactation needs vary widely; queens usually cannot meet needs [13] |
-| goal `lose` with kcal would fall below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | app referral policy (X), informed by AAHA's restriction risks [5, printed p. 8]; section 7.1 |
+| goal `loss` with kcal would fall below $0.6 \times \mathrm{RER}(\mathrm{IBW})$ | **not a stop** in the engine: the start and the range are clamped to the floor, a target below it is shown with a prominent warning beside the calculation, and a plateau cut that would cross it gives the `at-floor` referral suggestion instead (X), informed by AAHA's restriction risks [5, printed p. 8]; section 7.1 |
 | kitten with adult weight unknown | **not a stop** in the engine: NRC cannot be applied, so the start is the interpolated FEDIAF band midpoint with the note `kitten-adult-weight-unknown`, and the app asks for the adult weight (3.1, D4). An earlier draft made this a stop below 4 months |
 | user/vet target differs from engine range by >30 % | show both, never overwrite; recommend vet confirmation |
 | vomiting, diarrhoea, lethargy, straining to urinate, drinking/urinating more | any clinical sign → vet; (X, standard practice) |
@@ -971,7 +973,7 @@ current (window-mean) weight, which shrinks as the cat loses: at 0.5-1 % of curr
 Protein, typical tier: FEDIAF scaling $k_{\text{actual}} = 167.2 / 4.615^{0.67} = 60.0$ → ≥ 104.2 g/1000 kcal; plus ≥5 g/kg IBW = 23.1 g/day = **138.0 g/1000 kcal**.
 The wet food (100.8 g/1000 kcal) would give 168.4 g food and 16.8 g protein/day (3.6 g/kg IBW): fails both; recommend a veterinary weight-loss diet.
 Treats ≤10 % (16.7 kcal). Re-check every 2 weeks; reassess the stored IBW with the veterinarian when BCS reaches 6 or 5.
-(The repo's sample 220 kcal equals $\mathrm{RER}(4.6) = 219.9$, i.e. 100 % rather than 80 % of ideal-weight RER if IBW is 4.6 kg.)
+(The 220 kcal of the first sample household, now the fixture of the browser smoke test, equals $\mathrm{RER}(4.6) = 219.9$, i.e. 100 % rather than 80 % of ideal-weight RER if IBW is 4.6 kg.)
 
 **C. 4-month kitten, 2.0 kg, expected adult 4.0 kg, intact.**
 $p = 0.5$; $f = 1.674$; $\mathrm{ME} = 100 \times 2^{0.67} \times 1.674 = 266.3$ kcal/day (133 kcal/kg); $t = 0$. FEDIAF band at 4.0 months (interpolated
@@ -1005,10 +1007,10 @@ a growth/reproduction diet; weigh the queen weekly; wean kittens from 4-6 weeks.
    that FEDIAF and NRC use for cat maintenance (FEDIAF: 0.67 "has recently been confirmed to be more accurate than 0.75"); the engine uses 0.75 only for RER-based plans.
 3. The linked Merck page gives **MER factors** (neutered $1.2 \times \mathrm{RER}$, intact 1.4, obesity-prone 1.0, kitten 2.5). For a 4 kg neutered cat $1.2 \times \mathrm{RER}$ (238 kcal) is 25 % higher than
    FEDIAF 189.9 kcal and the AAHA box range 1.2-1.4. The engine should state which of these is used and show the others as a reference.
-4. The sample "weight-loss cat, 6 kg, 220 kcal target" is 82 % of **current-weight** RER (268.4) – but AAHA bases $0.8 \times \mathrm{RER}$ on **ideal** weight, so for a BCS 8 cat (IBW about
+4. The first sample household (the v1 sample, now the fixture of the browser smoke test) had a "weight-loss cat, 6 kg, 220 kcal target", which is 82 % of **current-weight** RER (268.4) – but AAHA bases $0.8 \times \mathrm{RER}$ on **ideal** weight, so for a BCS 8 cat (IBW about
    4.6 kg) 220 kcal is **100 %** of ideal RER, 25 % above AAHA's starting energy (176) and 32 % above the engine's typical-tier start (167). For a BCS 6/7 cat of 6 kg (IBW 5.5/5.0) it would be
    $0.88\text{–}0.94 \times \mathrm{RER}(\mathrm{IBW})$. The sample is explicitly labelled an assumption, so no change is required, but any engine-generated weight-loss target must use IBW.
-5. Sample "maintenance cat 5.5 kg, 270 kcal": FEDIAF neutered 235 kcal (115 %); NRC active 313; inside the literature band, no problem. "Weight-gain cat 4.2 kg, 270 kcal": 270/196 = 138 % of FEDIAF neutered MER;
+5. The same first sample's "maintenance cat 5.5 kg, 270 kcal": FEDIAF neutered 235 kcal (115 %); NRC active 313; inside the literature band, no problem. "Weight-gain cat 4.2 kg, 270 kcal": 270/196 = 138 % of FEDIAF neutered MER;
    a gain plan per section 7.3 would be 216-235 kcal; sample is outside but plausible for an underweight cat – the engine should flag BCS <4.
 6. The 10 % "general guidance": correct, from AAHA 2014/2021. The doc cites the AAHA prevention page [AAHA] for it; the 2021 PDF text is the primary location (page 158). The app counts
    complementary foods toward the 10 % limit: consistent with AAHA's "complete and balanced food ≥90 %".

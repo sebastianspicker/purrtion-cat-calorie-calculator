@@ -15,17 +15,18 @@ public struct PlanError: LocalizedError, Equatable, Sendable {
 /// Validates plans with the same rules and bounds as the TypeScript `parsePlan` (ENGINE.md §1).
 public enum PlanValidator {
     /// The JS `String.prototype.trim()` set: WhiteSpace plus LineTerminator (not U+200B).
-    private static func isJSWhitespace(_ s: Unicode.Scalar) -> Bool {
+    static func isJSWhitespace(_ s: Unicode.Scalar) -> Bool {
         switch s.value {
         case 0x09...0x0D, 0x20, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: return true
         default: return false
         }
     }
-    /// Control characters and bidirectional overrides are rejected; the multi-line note may keep tab and line feed.
+    /// Control characters (C0 and C1), the line and paragraph separators and bidirectional overrides are rejected;
+    /// the multi-line note may keep tab and line feed. TypeScript: `FORBIDDEN_SINGLE_LINE`.
     private static func isForbidden(_ s: Unicode.Scalar, multiline: Bool) -> Bool {
         if multiline && (s.value == 0x09 || s.value == 0x0A) { return false }
         switch s.value {
-        case 0x00...0x1F, 0x7F, 0x202A...0x202E, 0x2066...0x2069: return true
+        case 0x00...0x1F, 0x7F...0x9F, 0x2028...0x202E, 0x2066...0x2069: return true
         default: return false
         }
     }

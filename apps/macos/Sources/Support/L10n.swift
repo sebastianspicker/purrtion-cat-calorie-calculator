@@ -16,9 +16,19 @@ struct L10n: Sendable, Equatable {
         case .en: return L10n(language: "en", locale: Locale(identifier: "en_GB"))
         case .de: return L10n(language: "de", locale: Locale(identifier: "de_DE"))
         case .system:
-            let preferred = Locale.preferredLanguages.first ?? "en"
-            return L10n(language: preferred.lowercased().hasPrefix("de") ? "de" : "en", locale: Locale.autoupdatingCurrent)
+            // The system locale (with the user's own date and number settings) when it speaks the app's language. Otherwise
+            // the app's language with the system's region: the system locale would mix languages when the system language
+            // is neither English nor German (English text with "15 déc. 2026").
+            let language = (Locale.preferredLanguages.first ?? "en").lowercased().hasPrefix("de") ? "de" : "en"
+            let system = Locale.autoupdatingCurrent
+            return L10n(language: language, locale: system.language.languageCode?.identifier == language ? system
+                        : formattingLocale(language: language, region: system.region?.identifier))
         }
+    }
+
+    /// "de" with region "CH" gives de_CH; without a region the language alone.
+    static func formattingLocale(language: String, region: String?) -> Locale {
+        Locale(identifier: region.map { "\(language)_\($0)" } ?? language)
     }
 
     // MARK: Strings
@@ -55,7 +65,10 @@ struct L10n: Sendable, Equatable {
     /// A validation error with the field label and a translated detail; any other error keeps its own description.
     func error(_ error: Error) -> String {
         guard let plan = error as? PlanError, let path = plan.path, let code = plan.code else { return error.localizedDescription }
-        return "\(fieldLabel(path)): " + t("plan.\(code)", plan.params.mapValues { num($0, digits: 4) })
+        let detail = t("plan.\(code)", plan.params.mapValues { num($0, digits: 4) })
+        // A whole-file error (the import size limit) has no field to name; its text is a full sentence.
+        if path == "file" { return detail }
+        return "\(fieldLabel(path)): " + detail
     }
 
     // MARK: Numbers

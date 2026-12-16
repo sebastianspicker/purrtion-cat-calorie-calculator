@@ -208,7 +208,9 @@ struct CatIconPicker: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 52), spacing: 6)], alignment: .leading, spacing: 6) {
             ForEach(CatIcon.allCases, id: \.self) { icon in
                 choice(isSelected: selection == icon, label: l.msg("icon.\(icon.rawValue)")) { selection = icon } content: {
-                    CatIconView(icon: icon, size: 28)
+                    // On a white disc, as the avatar badge: the icons are drawn in fixed brand colours with an ink outline,
+                    // which disappears on the dark tile of dark mode.
+                    CatIconView(icon: icon, size: 28).padding(3).background(Circle().fill(Theme.Brand.white))
                 }
             }
             choice(isSelected: selection == nil, label: l.t("icon.none")) { selection = nil } content: {

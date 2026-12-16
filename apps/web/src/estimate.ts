@@ -1,9 +1,15 @@
 import { energyModel, staleTrendDate, type Cat, type CatResult, type EquationId } from '../../../packages/core/src/index.js';
-import { h, fill, refill, notice, chip } from './dom.js';
+import { h, fill, refill, notice, chip, wholeKcal } from './dom.js';
 import { t, msg, num, dateText } from './i18n.js';
 import { createRuler } from './ruler.js';
 import { explain } from './formulas.js';
 import { tex } from './math.js';
+/** ENGINE.md D3: adopting a weight-loss estimate that rests on an ideal weight estimated from the body condition score stores
+ * that ideal weight too (source "estimate"), so it stays fixed while the cat loses weight. Null for any other estimate.
+ * Used by "Use estimate" on the cat page and by the guided setup. Swift: `EnergyEstimate.idealWeightToStore`. */
+export function idealWeightToStore(e: CatResult['estimate']): number | null {
+  return e.equation === 'weight-loss-aaha' && e.idealWeight?.source === 'bcs-estimate' ? Math.round(e.idealWeight.kg * 100) / 100 : null;
+}
 /** Short labels for the SCIENCE.md reference numbers used in `energyModel.references`. */
 export const referenceLabels: Record<number, string> = {
   1: 'FEDIAF 2025', 2: 'NRC 2006', 4: 'AAHA 2021', 5: 'AAHA 2014', 9: 'Merck Veterinary Manual', 13: 'Fontaine 2012',
@@ -55,7 +61,7 @@ export function createEstimateView(options: EstimateViewOptions = {}): { element
       reference ? notice(t('estimate.referenceBanner'), 'vet', t('estimate.referenceTitle')) : null,
       h('div', { class: 'estimate-figure' },
         h('span', { class: 'figure-label' }, reference ? t('estimate.referenceValue') : t('estimate.start')),
-        h('span', { class: 'figure-number', 'data-testid': 'estimate-start' }, num(e.startKcal!, 0), h('span', { class: 'unit' }, ` ${t('unit.kcalPerDay')}`)),
+        h('span', { class: 'figure-number', 'data-testid': 'estimate-start' }, num(wholeKcal(e.startKcal!, e.floorKcal), 0), h('span', { class: 'unit' }, ` ${t('unit.kcalPerDay')}`)),
         h('span', { class: 'figure-range' }, t('estimate.rangeText', { low: num(e.lowKcal!, 0), high: num(e.highKcal!, 0) }))),
       e.equation ? h('div', { class: 'chip-row' }, equationChip(e.equation)) : null);
     const comparison = e.comparison, whyOpen = after.querySelector('details.why')?.hasAttribute('open') ?? false;

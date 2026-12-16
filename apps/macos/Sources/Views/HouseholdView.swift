@@ -44,6 +44,7 @@ struct HouseholdView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(l.t("household.cardLabel", ["name": cat.name, "grams": l.int(row.balanceGramsRounded),
                                                                          "food": store.plan.foodName(row.balanceFoodId)]))
+                        .accessibilityValue(l.status(row.estimate.status)) // the label replaces the card's content, status chip included
                 }
             }
         }
@@ -76,14 +77,6 @@ struct HouseholdView: View {
                     Spacer()
                     Text("\(l.int(item.gramsRounded)) g").bigNumber(size: 22)
                 }
-            }
-            if result.totals.fixedGrams > 0 {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(l.t("household.fixedTotal"))
-                    Spacer()
-                    Text(l.grams(result.totals.fixedGrams)).monospacedDigit()
-                }
-                .foregroundStyle(Theme.muted)
             }
             Text(l.t("household.prepareHelp")).font(.caption).foregroundStyle(Theme.muted)
         }

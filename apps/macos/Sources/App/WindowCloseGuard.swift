@@ -6,11 +6,13 @@ import SwiftUI
 @MainActor
 final class WindowCloseGuard: NSObject, NSWindowDelegate {
     // Read by the Objective-C forwarding overrides below, which AppKit calls on the main thread.
-    nonisolated(unsafe) private weak var original: (any NSWindowDelegate)?
+    nonisolated(unsafe) private(set) weak var original: (any NSWindowDelegate)?
     private let shouldClose: () -> Bool
 
     init(window: NSWindow, shouldClose: @escaping () -> Bool) {
-        original = window.delegate
+        // Never wrap another guard: when that guard is freed, the chain to the window's real delegate would end at nil.
+        let current = window.delegate
+        if let inner = current as? WindowCloseGuard { original = inner.original } else { original = current }
         self.shouldClose = shouldClose
         super.init()
         window.delegate = self
@@ -35,15 +37,39 @@ struct WindowCloseGuardInstaller: NSViewRepresentable {
     final class GuardView: NSView {
         private let shouldClose: () -> Bool
         private var closeGuard: WindowCloseGuard?
+        private var delegateObservation: NSKeyValueObservation?
         init(shouldClose: @escaping () -> Bool) {
             self.shouldClose = shouldClose
             super.init(frame: .zero)
         }
         required init?(coder: NSCoder) { nil }
+
+        /// Leaving a window (the view is rebuilt, or the window is kept for reuse after a close): hand the window its own
+        /// delegate back. `NSWindow.delegate` is weak, so a guard that is freed while installed would leave the window
+        /// with no delegate at all, and SwiftUI's would be lost for good.
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if let old = window, newWindow !== old {
+                delegateObservation = nil
+                if let installed = closeGuard, old.delegate === installed { old.delegate = installed.original }
+                closeGuard = nil
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            // Install once, and again if SwiftUI replaced the delegate (with no delegate at all, nil !== nil alone would skip it).
-            guard let window, closeGuard == nil || window.delegate !== closeGuard else { return }
+            guard let window else { return }
+            install(on: window)
+            // If the window's delegate is set again later (SwiftUI may do so after this view is in place), wrap the new one too.
+            // A delegate of nil is left alone: AppKit clears it while a window goes away.
+            delegateObservation = window.observe(\.delegate) { [weak self] window, _ in
+                MainActor.assumeIsolated { if window.delegate != nil { self?.install(on: window) } }
+            }
+        }
+        private var installing = false
+        private func install(on window: NSWindow) {
+            // Creating the guard sets the delegate, which reports back here through the observation: `installing` stops that loop.
+            guard !installing, closeGuard == nil || window.delegate !== closeGuard else { return }
+            installing = true; defer { installing = false }
             closeGuard = WindowCloseGuard(window: window, shouldClose: shouldClose)
         }
     }

@@ -3,8 +3,8 @@
 Normative specification for the schema v2 plan, the energy estimator, the food-analysis
 calculator, the monitoring loop and nutrient checks. Both engines (TypeScript
 `packages/core`, Swift `packages/swift-core`) implement exactly this. Evidence and sources
-for every constant are in [SCIENCE.md](SCIENCE.md); section numbers in brackets such as
-(§7.1) refer to it. The model decisions D1–D10 of the 2026-10-09 audit are explained in
+for every constant are in [SCIENCE.md](SCIENCE.md). A bare section number in brackets such as
+(§3.2) refers to this document; references to the evidence name SCIENCE.md. The model decisions D1–D10 of the 2026-10-09 audit are explained in
 SCIENCE.md §16. Allocation arithmetic (portions, rounding, activities) is in
 [CALCULATIONS.md](CALCULATIONS.md).
 
@@ -46,7 +46,7 @@ Analysis (percent **as fed**, the EU "analytical constituents" declaration):
 | Field | Type | Rules |
 | --- | --- | --- |
 | `protein`, `fat`, `fibre`, `ash` | number | 0–100 |
-| `moisture` | number \| null | 0–100. `null` allowed only for `type = dry` (EU labels need not declare moisture ≤ 14 %); the engine then assumes `defaults.assumedDryMoisture` (8) and emits `assumed-moisture` |
+| `moisture` | number \| null | 0–100. `null` allowed only for `type = dry` (EU labels need not declare moisture ≤ 14 %); the engine then assumes `food.assumedDryMoisture` (8) and emits `assumed-moisture` |
 | `kind` | `prepared` \| `fresh` | `fresh` = raw/fresh meat products (BARF), uses the fresh-food equation |
 
 Validation: the sum of the five constituents (with assumed moisture) ≤ 100 (tolerance 1e-9).
@@ -69,7 +69,8 @@ As v1, but `foodId` may reference **any** food (wet or dry). Grams are the amoun
 **Current weight.** The engine always uses `cat.weightKg` as $\mathrm{BW}$; it never reads the
 weight log for the current weight. The UI keeps `weightKg` in sync with the newest weigh-in:
 when the owner adds or edits a weight-log entry whose date is on or after the date of every
-other entry, the UI sets `weightKg` to that entry's `weightKg`. Editing `weightKg` directly does
+other entry, the UI sets `weightKg` to that entry's `weightKg`, and `profile.bcs` to its BCS when
+it has one. Editing `weightKg` directly does
 not create a log entry. Removing the newest weigh-in makes the newest remaining entry current
 again (its weight, and its BCS when it has one); removing the last entry leaves the current
 weight unchanged. Entries dated after today (for example an imported typo) are ignored here,
@@ -91,14 +92,14 @@ Profile:
 | `idealWeightKg` | number \| null | 0.1–40. A stored ideal weight, either entered by the veterinarian or an adopted estimate (see `idealWeightSource`). When set it is used as-is (§3.2 step 5) |
 | `idealWeightSource` | `veterinarian` \| `estimate` \| null | null if and only if `idealWeightKg` is null. A non-null source with a null `idealWeightKg` is a validation error. A non-null `idealWeightKg` with a missing or null source is decoded as `veterinarian` (documents written before this field existed) |
 | `expectedAdultWeightKg` | number \| null | 0.1–40, kittens |
-| `reproduction` | `{ status: none \| gestation \| lactation, litterSize: int 1–12 \| null, lactationWeek: int 1–12 \| null, preBreedingWeightKg: number \| null }` | |
+| `reproduction` | `{ status: none \| gestation \| lactation, litterSize: int 1–12 \| null, lactationWeek: int 1–12 \| null, preBreedingWeightKg: number \| null }` | `preBreedingWeightKg` 0.1–40 |
 | `medical` | MedicalFlag[] | unique values |
 | `endOfLife` | boolean | |
 | `verifiedIntakeKcal` | number \| null | 1–3000, measured intake of a weight-stable cat |
 
 **Ideal weight in the UI (D3).**
 - Entering a veterinary ideal weight writes `idealWeightKg` and `idealWeightSource = veterinarian`.
-- When the owner adopts ("Use estimate") a `weight-loss-aaha` estimate whose `idealWeight.source` is
+- When the owner adopts ("Use estimate", or the estimate as the starting target in the guided setup) a `weight-loss-aaha` estimate whose `idealWeight.source` is
   `bcs-estimate`, the UI writes `idealWeightKg = idealWeight.kg` and `idealWeightSource = estimate`
   in the same action as `targetKcal`. The ideal weight then stays fixed while the cat loses weight
   and its BCS falls, instead of being re-derived from each new BCS.
@@ -109,7 +110,7 @@ Profile:
 MedicalFlag: chronic, giving `reference-only` status: `ckd`, `diabetes`, `hyperthyroid`, `gi`,
 `pancreatitis`, `urinary`, `cancer`, `prescription-diet`, `other`. Acute, giving `refer` status:
 `hepatic-lipidosis`, `hospitalised`, `not-eating`, `clinical-signs`. The UI explains `not-eating`
-as "not eating for 24 h or more" (§12.6). `clinical-signs` covers vomiting, diarrhoea,
+as "not eating for 24 h or more" (SCIENCE.md §12.6). `clinical-signs` covers vomiting, diarrhoea,
 lethargy, straining to urinate, or drinking/urinating more.
 
 WeightEntry: `{ id, date: YYYY-MM-DD, weightKg: 0.1–40, bcs: 1–9 | null }`.
@@ -178,7 +179,7 @@ Status precedence: `refer` > `needs-input` > `reference-only` > `ok`. With `refe
 
 ### 3.2 Stage and inputs
 
-1. **Refer stops** (§12.6). Each adds a reason:
+1. **Refer stops** (SCIENCE.md §12.6). Each adds a reason:
    - `neonate`: age in days < 56.
    - `end-of-life`: `endOfLife`.
    - `acute-medical`: any acute medical flag.
@@ -194,7 +195,8 @@ Status precedence: `refer` > `needs-input` > `reference-only` > `ok`. With `refe
    - `mcs`: age ≥ 12 completed years and MCS null.
    - `litter-size`, `lactation-week`: lactation without them.
 3. **Stage.**
-   - Reproduction `gestation` or `lactation` gives that stage.
+   - `endOfLife` gives `end-of-life` (and the stop of the same name, step 1).
+   - Otherwise reproduction `gestation` or `lactation` gives that stage.
    - Otherwise, with age known:
      - age in days < 56 is `neonate`;
      - $\text{ageMonths} < 12$ is `kitten`, even when the expected adult weight has been reached;
@@ -224,7 +226,9 @@ Weight used (D2), for the goals maintain and gain and for the "as maintain" fall
 
 $$W = \begin{cases} \mathrm{IBW} & \text{if } \mathrm{IBW} < \mathrm{BW} \\ \mathrm{BW} & \text{otherwise} \end{cases}$$
 
-whatever the IBW source. Weight loss uses $\mathrm{IBW}$ (below).
+whatever the IBW source. Weight loss uses $\mathrm{IBW}$ (below), and so does the suggestion
+`switch-to-maintenance` (§6), which is the one place where a maintenance value is computed at
+$\mathrm{IBW}$ even when $\mathrm{IBW} \ge \mathrm{BW}$.
 
 Floor, for every adult/senior equation:
 
@@ -241,9 +245,12 @@ $$\text{floor} = 0.6 \times \mathrm{RER}(\mathrm{IBW})$$
 - $h = 1.15$, or $1.25$ at ≥ 12 completed years (note `senior-wider-range`, added whenever the
   maintain row is used at that age).
 - Maintain start: $\max\big(\text{floor}, \min(\mathrm{MER}(k, W),\ 1.4 \times \mathrm{RER}(\mathrm{BW}))\big)$;
-  note `clamped-high` when $\mathrm{MER}(k, W) > 1.4 \times \mathrm{RER}(\mathrm{BW})$ (D7). The cap
-  can bind only for very small active cats: $100\,w^{0.67} > 1.4 \times 70\,w^{0.75}$ only for
-  $w < 0.98^{-12.5} = 1.29$ kg.
+  note `clamped-high` when $\mathrm{MER}(k, W) > 1.4 \times \mathrm{RER}(\mathrm{BW})$ (D7). In the
+  estimate, where $W \le \mathrm{BW}$, the cap can bind only for very small active cats:
+  $100\,w^{0.67} > 1.4 \times 70\,w^{0.75}$ only for $w < 0.98^{-12.5} = 1.29$ kg. In the
+  `switch-to-maintenance` suggestion (§6), where $W = \mathrm{IBW}$ can lie above $\mathrm{BW}$, it
+  can bind at ordinary weights too, once the stored ideal weight is far enough above the current
+  one.
 - The floor is applied after the maintenance cap and takes precedence if the bounds conflict (for example an unusually high stored IBW). This is an app policy, not a clinically validated maintenance/gain rule.
 - The gain row has no upper cap.
 - Maintain (the goal itself, not a fallback) with effective BCS ≥ 6 adds note `overweight-consider-loss`.
@@ -266,6 +273,9 @@ $$\text{floor} = 0.6 \times \mathrm{RER}(\mathrm{IBW})$$
 and no goal adjustment (no loss, gain, `loss-not-indicated` or `gain-not-indicated` handling;
 `overweight-consider-loss` is not added). Notes: `medical-vet-plan`, plus
 `diabetes-low-carb-info` if diabetic. Floor, `idealWeight` and `referenceBand` as for adults.
+This paragraph is for the stages adult and senior. A chronic flag on a kitten, a pregnant or a
+nursing cat keeps that stage's own equation below; the status becomes reference-only, and
+`medical-vet-plan` (plus `diabetes-low-carb-info` if diabetic) is added to that stage's notes.
 
 **Kitten, status ok (D4).**
 
@@ -366,8 +376,10 @@ FoodAnalysisResult:
 - `nfe`.
 - Dry-matter values for each constituent: $x / (100 - M) \times 100$.
 - `proteinGPer1000kcal` $= P / \mathrm{ME}_4 \times 1000$, `fatGPer1000kcal` $= F / \mathrm{ME}_4 \times 1000$.
-- `carbGPer100kcal` $= \mathrm{NFE} / \mathrm{ME}_4 \times 100$, labelled "g carbohydrate per 100 kcal
-  metabolisable energy (4-step)".
+- `carbGPer100kcal` $= \mathrm{NFE} / \mathrm{ME}_4 \times 100$: g carbohydrate per 100 kcal of the
+  4-step metabolisable energy, the same basis as the two values above. The apps label it
+  "Carbohydrate per 100 kcal". It does not follow from the carbohydrate share below, which is a
+  share of the Atwater energy.
 - `energySharePercent`: shares of protein, fat and carbohydrate in percent of $\mathrm{ME}_a$
   (Atwater terms normalised to 100; all three are 0 when $\mathrm{ME}_a = 0$):
   $$\text{protein} = \frac{3.5P}{\mathrm{ME}_a} \times 100 \qquad \text{fat} = \frac{8.5F}{\mathrm{ME}_a} \times 100 \qquad \text{carbohydrate} = \frac{3.5\,\mathrm{NFE}}{\mathrm{ME}_a} \times 100$$
@@ -392,7 +404,7 @@ conversion.
   (sum of per-cat rounded containers per food, ordered by first appearance in `cats`).
 - Warning `complementary-dry-food` becomes `complementary-balance-food`.
 - The other v1 warnings and all rounding rules are unchanged.
-- The `estimated-energy` warning text adds that declared energy can differ from measured energy, with uncertainty depending on food and method (§10.3).
+- The `estimated-energy` warning text adds that declared energy can differ from measured energy, with uncertainty depending on food and method (SCIENCE.md §10.3).
 
 ---
 
@@ -425,6 +437,17 @@ older than `nextWeighInDays`, `staleTrendDate` returns its date and both apps sh
 - Change $c_{28}$ (`change28dPercent`) needs at least 2 entries and a span ≥ 7 days:
   $$c_{28} = \frac{\text{latest} - \text{first in window}}{\text{first in window}} \times 100$$
 
+Every limit on $c_{28}$ and on $r$ below (the stops and the suggestion rows) is compared with a
+tolerance of $10^{-9}$ percentage points: weights of 6.0 and 5.7 kg differ by exactly 5 %, but the
+division gives 4.9999999999999964, and a loss of exactly 2 %/week computes as −1.9999999999999927
+from 5.1 kg and as −2.0000000000000018 from 3.06 kg. The same percentage must give the same result
+at every weight. A value within the tolerance of a limit counts as equal to it: "$\ge$" and
+"$\le$" hold, "$<$" and "$>$" do not.
+In the sums for $r$ the weights are taken relative to the first entry in the window, so a flat
+series gives exactly $r = 0$; $\bar{y}$ in the factor $7/\bar{y}$ stays the mean weight of the
+window. A series that rises and falls back to its start has a slope of 0 on paper and of about
+$10^{-15}$ in floating point; the tolerance makes the gain row "$r \le 0$" hold for it.
+
 **Trend stops** (feed into `estimate.reasons`). `rapid-weight-change` is not evaluated for the
 stages kitten, gestation and lactation (weight changes there by design). A missing $r$ or
 $c_{28}$ never fires a condition.
@@ -448,7 +471,7 @@ $r$ exists. Otherwise `suggestion` is null.
 
 | Goal | Condition | action | reason | suggestedKcal |
 | --- | --- | --- | --- | --- |
-| loss | latest ≤ IBW | `switch-to-maintenance` | `ideal-weight-reached` | maintain start at $W = \mathrm{IBW}$ (§3.3, same clamps) |
+| loss | latest ≤ IBW | `switch-to-maintenance` | `ideal-weight-reached` | maintain start at $W = \mathrm{IBW}$ (§3.3, same clamps), also when $\mathrm{IBW} > \mathrm{BW}$ (note below) |
 | loss | $r < -2$ | `increase` | `loss-too-fast` | increase |
 | loss | $-2 \le r \le -0.5$ | `none` | `on-track` | null |
 | loss | $-0.5 < r \le -0.25$ | `hold` | `slow-recheck-2-weeks` | null |
@@ -462,6 +485,15 @@ $r$ exists. Otherwise `suggestion` is null.
 | gain | $r > 1$ | `decrease` | `gain-too-fast` | decrease |
 | gain | $r \le 0$, span ≥ 21 days | `increase` | `not-gaining` | increase |
 | gain | otherwise | `none` | `on-track` | null |
+
+**`switch-to-maintenance` and the estimate after the switch.** The suggested value is computed at
+$W = \mathrm{IBW}$. Once the goal is `maintain`, the estimate uses $W$ as in §3.3: $\mathrm{BW}$
+when $\mathrm{IBW} \ge \mathrm{BW}$. For a cat that has dropped below its stored ideal weight
+the two therefore differ: at 4.0 kg with a stored ideal weight of 4.4 kg (neutered, lifestyle
+not set) the suggestion is 202.38 kcal and the maintenance estimate after the switch is 189.86 kcal.
+The suggestion feeds for the ideal weight, the estimate for the current one. Which of the two
+should hold here is a clinical choice left to the veterinary review; both engines follow the
+table.
 
 Because of the stop $r < -3$, the `loss-too-fast` row is reached only for $-3 \le r < -2$.
 
@@ -536,8 +568,9 @@ Notes:
   - `trend.weighInOtherDays: 28` (was 30) and `trend.weighInGainDays: 14` (new), see §6 and SCIENCE.md D8.
   - `nutrition.growthMinProteinPer1000: 70` (was 75), `nutrition.reproductionMinProteinPer1000: 75`.
 - `shared/messages.json`: `{ "en": { code: text }, "de": { code: text } }` for every warning,
-  reason, missing-input, note, nutrition status and note, suggestion reason, ideal-weight source
-  and equation id.
+  reason, missing-input, note, nutrition warning and note, the two nutrition statuses the apps print
+  (`ok`, `incomplete-data`), suggestion reason, the stored ideal-weight estimate (`idealWeight.estimate`;
+  the other ideal-weight sources are worded by each app) and equation id.
 - `script/gen_shared.mjs` generates `packages/core/src/generated/model.ts`,
   `packages/core/src/generated/messages.ts`, `packages/swift-core/Sources/PurrtionCore/Generated/Model.swift`
   and `.../Generated/Messages.swift`. `--check` fails on drift and is part of `npm run check` and CI.
@@ -552,4 +585,16 @@ Notes:
 - v2 documents without `idealWeightSource`: `veterinarian` if `idealWeightKg` is non-null, else null.
 - Foods get `analysis` null and `lifeStageClaim` unknown.
 - Browser: read `purrtion.plan.v2`, falling back to `purrtion.plan.v1` (migrate, never delete the v1 key).
-- Mac: before the first v2 write over a v1 file, copy it to `plan-v1-backup.json`.
+- Mac: before the first v2 write over a v1 file, copy it to `plan-v1-backup.json` (to
+  `plan-v1-backup-<time>.json` when that name is taken; an existing backup is never overwritten).
+
+**Text saved by older builds.** Until 2026-12-15 the validators accepted C1 control characters
+(U+0080–U+009F) and the line and paragraph separators (U+2028, U+2029) in names, labels and notes.
+They are rejected now (§1), so a plan read from storage or from a file is repaired before it is
+validated: a separator becomes a line feed in a note and a space in a name or label, a C1 control
+is dropped, and half a surrogate pair (web only; it cannot exist in a Swift string) becomes U+FFFD.
+A file that holds such a half as a JSON escape (`"\ud800"`, as older web builds exported it) is
+therefore repaired by the website but refused by the Mac app, whose JSON decoder rejects the
+escape; re-exporting the plan from the website gives a file the Mac app reads.
+Otherwise such a plan would open in recovery mode. Text typed into an editor is not repaired: the
+editor shows the validator's message. (`repairLegacyText`, `Plan.repairingLegacyText`.)

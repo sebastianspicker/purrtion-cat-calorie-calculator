@@ -115,7 +115,7 @@ struct EstimateSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(reference ? l.t("estimate.referenceValue") : l.t("estimate.start")).font(.caption).foregroundStyle(Theme.muted)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(l.int(start)).bigNumber()
+                    Text(l.int(targetKcal(from: start, floor: e.floorKcal))).bigNumber() // the figure the "Use" button offers
                     Text(l.t("unit.kcalPerDay")).foregroundStyle(Theme.muted)
                 }
                 Text(l.t("estimate.rangeText", ["low": l.int(low), "high": l.int(high)])).font(.callout).monospacedDigit()
@@ -124,9 +124,9 @@ struct EstimateSection: View {
         }
         if let equation = e.equation { EquationChips(equation: equation.rawValue) }
         if showsComparison, let comparison = e.comparison { comparisonView(comparison) }
-        if let useEstimate, e.status == .ok, let start = e.startKcal, targetKcal(from: start) != cat.targetKcal {
-            Button(l.t("estimate.useAsTarget", ["kcal": l.int(targetKcal(from: start))]), systemImage: "pawprint", action: useEstimate)
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+        if let useEstimate, e.status == .ok, let start = e.startKcal, targetKcal(from: start, floor: e.floorKcal) != cat.targetKcal {
+            Button(l.t("estimate.useAsTarget", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))]), systemImage: "pawprint", action: useEstimate)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
         }
         if !e.notes.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
@@ -198,7 +198,8 @@ struct NutritionSection: View {
                     Text(l.msg("nutrition.\(code.rawValue)")).font(.callout).foregroundStyle(Theme.muted)
                 }
             } else if case .incompleteData(let ids) = nutrition {
-                Text(l.msg("nutrition.incomplete-data")).font(.callout).foregroundStyle(Theme.muted)
+                // No food named: every food has its analysis, but the foods supply no energy (ENGINE.md §7, kcal ≤ 0).
+                Text(ids.isEmpty ? l.t("nutrition.noEnergy") : l.msg("nutrition.incomplete-data")).font(.callout).foregroundStyle(Theme.muted)
                 if !ids.isEmpty {
                     Text(l.t("nutrition.missingFoods", ["foods": ids.map(plan.foodName).joined(separator: ", ")]))
                         .font(.caption).foregroundStyle(Theme.muted)

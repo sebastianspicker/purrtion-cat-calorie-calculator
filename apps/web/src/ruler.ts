@@ -1,4 +1,4 @@
-import { h, s } from './dom.js';
+import { h, s, wholeKcal } from './dom.js';
 import { t, num } from './i18n.js';
 /** Values drawn on the energy ruler; any may be null. kcal/day. */
 interface RulerData {
@@ -80,9 +80,10 @@ export function createRuler(): { element: HTMLElement; update: (data: RulerData)
     if (!svg.classList.contains('ready')) requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add('ready')));
     const rows: [string, string, string][] = [];
     if (d.targetKcal !== null) rows.push(['target', t('ruler.target'), `${num(d.targetKcal, 0)} ${t('unit.kcalPerDay')}`]);
-    if (d.startKcal !== null) rows.push(['start', t('ruler.start'), `${num(d.startKcal, 0)} ${t('unit.kcalPerDay')}`]);
+    if (d.startKcal !== null) rows.push(['start', t('ruler.start'), `${num(wholeKcal(d.startKcal, d.floorKcal), 0)} ${t('unit.kcalPerDay')}`]);
     if (d.lowKcal !== null && d.highKcal !== null) rows.push(['range', t('ruler.range'), t('range.kcal', { low: num(d.lowKcal, 0), high: num(d.highKcal, 0) })]);
-    if (d.floorKcal !== null) rows.push(['floor', t('ruler.floorLong'), `${num(d.floorKcal, 0)} ${t('unit.kcalPerDay')}`]);
+    // Rounded up, as `wholeKcal` does: the whole number printed here must itself pass as a target (107.47 prints 108, not 107).
+    if (d.floorKcal !== null) rows.push(['floor', t('ruler.floorLong'), `${num(Math.ceil(d.floorKcal), 0)} ${t('unit.kcalPerDay')}`]);
     if (d.bandLowKcal !== null && d.bandHighKcal !== null) rows.push(['band', t('ruler.band'), t('range.kcal', { low: num(d.bandLowKcal, 0), high: num(d.bandHighKcal, 0) })]);
     legend.replaceChildren(...rows.flatMap(([kind, label, value]) => [h('dt', null, h('span', { class: `key key-${kind}`, 'aria-hidden': 'true' }), label), h('dd', null, value)]));
     svg.setAttribute('aria-label', `${t('ruler.label')}: ${rows.map(([, label, value]) => `${label} ${value}`).join('; ')}`);

@@ -15,15 +15,15 @@ struct FoodLibraryView: View {
                     ForEach(store.plan.foods) { food in card(food) }
                 }
                 Button(l.t("foods.add"), systemImage: "plus") {
-                    editing = Food(id: newId("food"), name: "", type: .wet, energyPerUnit: 100,
-                                   energyUnit: .kcalPer100g, energySource: .label, completeness: .unknown)
+                    editing = Food.blank(id: newId("food"))
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 .disabled(store.plan.foods.count >= EnergyModel.Limits.foods)
             }
             .padding(26)
         }
         .background(Theme.paper)
+        .presentationTrigger(editing?.id)
         .sheet(item: $editing) { food in FoodEditorView(store: store, initial: food) }
     }
 

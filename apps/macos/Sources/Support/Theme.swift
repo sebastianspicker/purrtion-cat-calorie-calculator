@@ -24,16 +24,19 @@ enum Theme {
     static let paper = Color.dynamic(light: 0xF6F4FC, dark: 0x1D1930)
     static let panel = Color.dynamic(light: 0xFFFFFF, dark: 0x272140)
     static let ink = Color.dynamic(light: 0x2B2541, dark: 0xEEEAF8)
-    static let muted = Color.dynamic(light: 0x5E5878, dark: 0xB7B0D0)
+    static let muted = Color.dynamic(light: 0x5E5878, dark: 0xB9B2D2)
     static let sakura = Color(hex: 0xE8779E)
-    static let sakuraInk = Color.dynamic(light: 0xB3365F, dark: 0xF4A9C2)
+    static let sakuraInk = Color.dynamic(light: 0xB3365F, dark: 0xF7A3C0)
+    /// The fill of primary buttons. macOS draws their label in white in both appearances, which the light pink of
+    /// `sakuraInk` in dark mode cannot carry (1.9:1); this stays at the dark sakura (5.9:1 with white).
+    static let accentFill = Color(hex: 0xB3365F)
     static let matcha = Color(hex: 0x7CC49A)
-    static let matchaInk = Color.dynamic(light: 0x2D7550, dark: 0x9FD8B5)
+    static let matchaInk = Color.dynamic(light: 0x2D7550, dark: 0x93DDB0)
     static let sky = Color(hex: 0x8DBDEB)
-    static let skyInk = Color.dynamic(light: 0x2C64A0, dark: 0xA9CDF2)
+    static let skyInk = Color.dynamic(light: 0x2C64A0, dark: 0xA9CFF5)
     static let yolk = Color(hex: 0xF5CF6B)
-    static let yolkInk = Color.dynamic(light: 0x7A5A00, dark: 0xF5CF6B)
-    static let alert = Color.dynamic(light: 0xC8323F, dark: 0xFF7A85)
+    static let yolkInk = Color.dynamic(light: 0x7A5A00, dark: 0xF5D57F)
+    static let alert = Color.dynamic(light: 0xC4303D, dark: 0xFF8C93)
     /// Fixed brand colours for the drawn mark and mascot; the cat is never recoloured (brand/README.md).
     enum Brand {
         static let ink = Color(hex: 0x2B2541)
@@ -104,7 +107,7 @@ struct Chip: View {
         case .matcha: (Theme.matcha.opacity(0.25), Theme.matchaInk)
         case .sky: (Theme.sky.opacity(0.25), Theme.skyInk)
         case .yolk: (Theme.yolk.opacity(0.30), Theme.yolkInk)
-        case .alert: (Theme.alert.opacity(0.12), Theme.alert)
+        case .alert: (Theme.alert.opacity(0.06), Theme.alert) // 4.6:1 on paper, where the referral chip sits; 0.12 gave 4.2:1
         }
     }
     var body: some View {

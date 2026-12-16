@@ -100,16 +100,23 @@ enum QuitPrompt: Equatable {
 
 /// Import and export open their dialogs from the main window, so these commands bring the window back first;
 /// with the window closed the dialog would otherwise appear only when the window is reopened.
+/// While any sheet is attached to a window (an editor, the guided setup, a confirmation, an open or save panel) they only
+/// beep: a panel cannot open beneath a sheet, the request would stay pending, and an export would leave out what an editor
+/// sheet holds. The sheet is finished or cancelled first. The menu itself stays enabled under a window sheet.
 private struct FileCommands: View {
     let store: PlanStore
     let l: L10n
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button(l.t("menu.import")) { openWindow(id: "main"); store.showImport = true }
+        Button(l.t("menu.import")) { run { store.showImport = true } }
             .keyboardShortcut("o", modifiers: .command)
-        Button(l.t("menu.exportJSONLong")) { openWindow(id: "main"); store.prepareExport(.json) }
+        Button(l.t("menu.exportJSONLong")) { run { store.prepareExport(.json) } }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-        Button(l.t("menu.exportCSVLong")) { openWindow(id: "main"); store.prepareExport(.csv) }
+        Button(l.t("menu.exportCSVLong")) { run { store.prepareExport(.csv) } }
+    }
+    private func run(_ action: () -> Void) {
+        guard !NSApp.windows.contains(where: { $0.attachedSheet != nil }) else { NSSound.beep(); return }
+        openWindow(id: "main"); action()
     }
 }
 
@@ -126,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let store, store.unsaved.hasChanges else { return true }
         let l = L10n.resolve(UserDefaults.standard.string(forKey: L10n.storageKey) ?? AppLanguage.system.rawValue)
         let alert = NSAlert()
-        alert.messageText = l.t("unsaved.title"); alert.informativeText = l.t("unsaved.message")
+        alert.messageText = l.t("unsaved.title"); alert.informativeText = l.t(store.unsaved.hasUnfinishedSheet ? "unsaved.sheetMessage" : "unsaved.message")
         alert.addButton(withTitle: l.t("unsaved.save")); alert.addButton(withTitle: l.t("unsaved.discard")); alert.addButton(withTitle: l.t("common.cancel"))
         switch alert.runModal() {
         case .alertFirstButtonReturn: return store.unsaved.save()
@@ -146,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .none: return .terminateNow
         case .recovery: return askInRecoveryMode(store, l)
         case .unsavedEdits(let retry):
-            retryWrite = retry; alert.informativeText = l.t("unsaved.message")
+            retryWrite = retry; alert.informativeText = l.t(store.unsaved.hasUnfinishedSheet ? "unsaved.sheetMessage" : "unsaved.message")
         case .unwrittenPlan(let detail):
             retryWrite = true; alert.informativeText = l.t("storage.saveFailed", ["detail": detail])
         }
@@ -154,10 +161,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: l.t("unsaved.save")); alert.addButton(withTitle: l.t(prompt.alertKeys.discard)); alert.addButton(withTitle: l.t("common.cancel"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            guard store.unsaved.save() else { return .terminateCancel }
+            guard store.unsaved.saveEditors() else { return .terminateCancel }
             if retryWrite { try? store.save(store.plan) } // retry the failed write once
-            // Quit only when the plan really reached the disk.
-            return store.storageIssue == nil ? .terminateNow : .terminateCancel
+            // Quit only when the plan really reached the disk, and not past a sheet whose answers are not a cat yet.
+            return store.storageIssue == nil && !store.unsaved.hasUnfinishedSheet ? .terminateNow : .terminateCancel
         case .alertSecondButtonReturn: return .terminateNow
         default: return .terminateCancel
         }
@@ -165,18 +172,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Recovery mode never writes over the damaged file, so "Save" cannot work: offer an export of the edited plan instead.
     private func askInRecoveryMode(_ store: PlanStore, _ l: L10n) -> NSApplication.TerminateReply {
         let alert = NSAlert()
-        alert.messageText = l.t("unsaved.planTitle"); alert.informativeText = l.t("storage.recovery")
+        // With an Add cat sheet open the export does not quit (see below): say so before the button is pressed.
+        alert.messageText = l.t("unsaved.planTitle")
+        alert.informativeText = l.t("storage.recovery") + (store.unsaved.hasUnfinishedSheet ? "\n\n" + l.t("unsaved.sheetRecovery") : "")
         alert.addButton(withTitle: l.t("menu.exportJSONLong")); alert.addButton(withTitle: l.t("unsaved.quitWithoutSaving"))
         alert.addButton(withTitle: l.t("common.cancel"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             // The open editor's draft goes into the in-memory plan first, so the export contains it. A save panel of its own,
             // because the main window (and its file exporter) may already be closed. Quits only once the export is written.
-            guard store.unsaved.save() else { return .terminateCancel }
+            // An open Add cat sheet does not stand in the way of the export; it only keeps the app open afterwards.
+            guard store.unsaved.saveEditors() else { return .terminateCancel }
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "purrtion-plan.json"
             guard panel.runModal() == .OK, let url = panel.url else { return .terminateCancel }
-            do { try PlanCodec.encode(store.plan).write(to: url, options: .atomic); return .terminateNow }
+            do { try PlanCodec.encode(store.plan).write(to: url, options: .atomic); return store.unsaved.hasUnfinishedSheet ? .terminateCancel : .terminateNow }
             catch { NSAlert(error: error).runModal(); return .terminateCancel }
         case .alertSecondButtonReturn: return .terminateNow
         default: return .terminateCancel

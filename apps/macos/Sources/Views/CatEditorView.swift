@@ -8,6 +8,10 @@ enum AgeMode: Hashable { case birthDate, approximate, unknown }
 @MainActor
 struct CatEditorView: View {
     enum Tab: Hashable { case plan, weights }
+    /// Each tab's number fields exist only while it is shown, and a field forgets its error when it goes away: leaving the Plan tab
+    /// with unparsed text would let Save store the last parsed value (a "3S" in a meal's grams as 3), and leaving the weight log
+    /// would drop a pasted weigh-in that never parsed without a word. So no switch while a number is marked, from either tab.
+    nonisolated static func tabIsLocked(_ tab: Tab, invalidFields: Set<String>) -> Bool { !invalidFields.isEmpty }
     let store: PlanStore
     let onRemoved: () -> Void
     @State private var draft: Cat
@@ -72,11 +76,18 @@ struct CatEditorView: View {
                     Text(l.t("editor.tab.weights")).tag(Tab.weights)
                 }
                 .pickerStyle(.segmented).labelsHidden().padding([.horizontal, .top], 16).padding(.bottom, 4)
+                .disabled(Self.tabIsLocked(tab, invalidFields: invalidFields))
+                .help(Self.tabIsLocked(tab, invalidFields: invalidFields) ? l.t("editor.tabLocked") : "")
+                if Self.tabIsLocked(tab, invalidFields: invalidFields) {
+                    Text(l.t("editor.tabLocked")).font(.caption).foregroundStyle(Theme.alert).padding(.horizontal, 16)
+                }
                 if tab == .plan {
                     CatProfileForm(draft: $draft, ageMode: $ageMode, invalidFields: $invalidFields, plan: store.plan, asOf: asOf)
                         .id(formToken)
                 } else {
-                    WeightLogView(cat: $draft, result: preview, newWeight: $pendingWeighIn) { pendingSuggestion = $0 }
+                    // The editor's own set of invalid fields: text in the weigh-in field that never parsed (pasted "3,5 kg") blocks Save too.
+                    WeightLogView(cat: $draft, result: preview, newWeight: $pendingWeighIn, invalidFields: $invalidFields) { pendingSuggestion = $0 }
+                        .id(formToken)
                 }
                 saveBar
             }
@@ -93,11 +104,12 @@ struct CatEditorView: View {
         .onChange(of: ageMode) { error = "" }
         .onChange(of: pendingWeighIn) { error = ""; syncUnsaved() }
         .onDisappear { store.unsaved.release(draft.id) }
+        .presentationTrigger([confirmDelete, confirmDiscard, pendingEstimate != nil, pendingSuggestion != nil])
         .confirmationDialog(l.t("confirm.useEstimate.title"), isPresented: Binding(
             get: { pendingEstimate != nil }, set: { if !$0 { pendingEstimate = nil } }), titleVisibility: .visible) {
             if let e = pendingEstimate, let start = e.startKcal {
-                Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: start))])
-                       : l.t("confirm.useEstimate.button", ["kcal": l.int(targetKcal(from: start))])) { applyEstimate(e) }
+                Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))])
+                       : l.t("confirm.useEstimate.button", ["kcal": l.int(targetKcal(from: start, floor: e.floorKcal))])) { applyEstimate(e) }
             }
             Button(l.t("common.cancel"), role: .cancel) { pendingEstimate = nil }
         } message: { Text(useEstimateMessage) }
@@ -105,8 +117,8 @@ struct CatEditorView: View {
             get: { pendingSuggestion != nil }, set: { if !$0 { pendingSuggestion = nil } }), titleVisibility: .visible) {
             if let s = pendingSuggestion {
                 if let kcal = s.suggestedKcal {
-                    Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: kcal))])
-                           : l.t("confirm.suggestion.button", ["kcal": l.int(targetKcal(from: kcal))])) { applySuggestion(s) }
+                    Button(targetIsVeterinarian ? l.t("confirm.vetDiscussed", ["kcal": l.int(targetKcal(from: kcal, floor: preview?.estimate.floorKcal))])
+                           : l.t("confirm.suggestion.button", ["kcal": l.int(targetKcal(from: kcal, floor: preview?.estimate.floorKcal))])) { applySuggestion(s) }
                 } else if s.action == .switchToMaintenance {
                     Button(l.t("trend.switchGoal")) { applySuggestion(s) }
                 }
@@ -124,7 +136,9 @@ struct CatEditorView: View {
 
     /// Tells the sidebar whether leaving this cat needs a Save / Discard / Cancel question, and how to save.
     private func syncUnsaved() {
-        store.unsaved.register(owner: draft.id, hasChanges: hasChanges) {
+        // Text in a number field that never parsed is an edit too, although the draft is unchanged: the sidebar and Quit must ask
+        // before it is dropped, as Discard already counts it.
+        store.unsaved.register(owner: draft.id, hasChanges: hasChanges || !invalidFields.isEmpty) {
             guard invalidFields.isEmpty else { error = l.t("entry.invalidNumber"); return false }
             guard !approxAgeMissing else { error = l.t("age.approxMissing"); return false }
             guard pendingWeighIn == nil else { error = l.t("weights.pending"); return false }
@@ -137,9 +151,7 @@ struct CatEditorView: View {
     private var useEstimateMessage: String {
         guard let e = pendingEstimate else { return "" }
         var text = targetIsVeterinarian ? l.t("confirm.vetFirst") : l.t("confirm.useEstimate.message")
-        if storesEstimatedIdealWeight(e), let ibw = e.idealWeight {
-            text += "\n\n" + l.t("confirm.useEstimate.storesIdeal", ["kg": l.kg(ibw.kg)])
-        }
+        if let ibw = e.idealWeightToStore { text += "\n\n" + l.t("confirm.useEstimate.storesIdeal", ["kg": l.kg(ibw)]) }
         return text
     }
     private var suggestionMessage: String {
@@ -149,23 +161,16 @@ struct CatEditorView: View {
         if s.action == .switchToMaintenance { text += "\n\n" + l.t("confirm.suggestion.goal") }
         return text
     }
-    /// Adopting a weight-loss estimate based on a BCS-estimated ideal weight also stores that ideal weight as "my estimate".
-    private func storesEstimatedIdealWeight(_ e: EnergyEstimate) -> Bool {
-        e.equation == .weightLossAaha && e.idealWeight?.source == .bcsEstimate
-    }
     private func applyEstimate(_ e: EnergyEstimate) {
         guard let start = e.startKcal else { return }
-        draft.targetKcal = targetKcal(from: start)
+        draft.targetKcal = targetKcal(from: start, floor: e.floorKcal)
         draft.targetSource = .provisional
-        if storesEstimatedIdealWeight(e), let ibw = e.idealWeight {
-            draft.profile.idealWeightKg = (ibw.kg * 100).rounded() / 100
-            draft.profile.idealWeightSource = .estimate
-        }
+        if let ibw = e.idealWeightToStore { draft.profile.idealWeightKg = ibw; draft.profile.idealWeightSource = .estimate }
         pendingEstimate = nil
     }
     private func applySuggestion(_ s: Suggestion) {
         if let kcal = s.suggestedKcal {
-            let newTarget = targetKcal(from: kcal)
+            let newTarget = targetKcal(from: kcal, floor: preview?.estimate.floorKcal)
             if newTarget != draft.targetKcal { draft.targetKcal = newTarget; draft.targetSource = .provisional }
         } else if s.action != .switchToMaintenance { return }
         if s.action == .switchToMaintenance { draft.goal = .maintain }
@@ -187,7 +192,7 @@ struct CatEditorView: View {
                 Button(l.t("editor.save")) {
                     do { try commit() } catch { self.error = l.error(error) }
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.sakuraInk)
+                .buttonStyle(.borderedProminent).tint(Theme.accentFill)
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!invalidFields.isEmpty || !hasChanges || approxAgeMissing || pendingWeighIn != nil)
                 Button(l.t("editor.discard")) { confirmDiscard = true }
@@ -345,7 +350,7 @@ struct CatProfileForm: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(l.t("field.bcs"))
                 Picker(l.t("field.bcs"), selection: $draft.profile.bcs) {
-                    Text("?").tag(Int?.none)
+                    Text("?").accessibilityLabel(l.t("bcs.unknown")).tag(Int?.none)
                     ForEach(1...9, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
@@ -366,7 +371,7 @@ struct CatProfileForm: View {
                 .onChange(of: draft.profile.idealWeightKg) { _, kg in
                     // Entering an ideal weight by hand means it comes from the veterinarian; clearing it clears the source.
                     if kg == nil { draft.profile.idealWeightSource = nil }
-                    else if ProfileAdapter.idealWeightSource(draft.profile) == nil { draft.profile.idealWeightSource = .veterinarian }
+                    else if draft.profile.idealWeightSource == nil { draft.profile.idealWeightSource = .veterinarian }
                 }
             if profile.idealWeightKg != nil {
                 Picker(l.t("field.idealWeightSource"), selection: Binding(
@@ -439,7 +444,7 @@ struct CatProfileForm: View {
                     Picker(l.t("field.food"), selection: meal.foodId) {
                         ForEach(plan.foods) { food in Text(food.name).tag(food.id) }
                     }
-                    NumberEntry(label: l.t("field.gramsEaten"), key: row.id, value: meal.grams, invalidFields: $invalidFields)
+                    NumberEntry(label: l.t("field.gramsEaten"), key: "meal-\(row.id)", value: meal.grams, invalidFields: $invalidFields)
                     Button(l.t("editor.removeMeal"), role: .destructive) { draft.meals.removeAll { $0.id == row.id } }
                         .font(.caption).accessibilityLabel("\(l.t("editor.removeMeal")) \(row.label)")
                 }

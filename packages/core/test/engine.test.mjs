@@ -209,6 +209,80 @@ test('trend: least-squares rate, 28-day window and change', () => {
   const short = weightSeries(cat({ weightLog: [{ id: 'a', date: day(-6), weightKg: 4, bcs: null }, { id: 'b', date: day(0), weightKg: 4.1, bcs: null }] }), asOf);
   assert.equal(short.ratePercentPerWeek, null); assert.equal(short.change28dPercent, null);
 });
+test('trend: a change of exactly 2, 5 or 8 % counts at every weight, whatever the division rounds to', () => {
+  const log = (a, b) => [{ id: 'a', date: day(-28), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
+  const run = c => {
+    const series = weightSeries(c, asOf), stops = trendStops(c, series, stageOf(c, asOf));
+    return { stops, suggestion: trendFor(c, asOf, estimateEnergy(c, asOf, stops), series).suggestion };
+  };
+  // (5.7 − 6) / 6 × 100 is −4.9999999999999964 in floating point; (3.8 − 4) / 4 × 100 is −5.000000000000004.
+  assert.ok(weightSeries(cat({ weightLog: log(6, 5.7) }), asOf).change28dPercent > -5);
+  for (const [a, b] of [[6, 5.7], [4, 3.8], [3, 2.85], [7, 6.65], [3, 3.15], [6, 6.3], [7, 7.35]])
+    assert.deepEqual(run(cat({ weightKg: b, weightLog: log(a, b) })).stops, ['rapid-weight-change'], `${a} → ${b}`);
+  assert.deepEqual(run(cat({ weightKg: 5.71, weightLog: log(6, 5.71) })).stops, [], 'just under 5 % is no stop');
+  // Weight-loss plan: 8 % in 28 days stops the plan (D5); 7.5 → 6.9 computes as −7.999999999999995.
+  for (const [a, b] of [[7.5, 6.9], [5, 4.6]])
+    assert.deepEqual(run(cat({ goal: 'loss', weightKg: b, weightLog: log(a, b) }, { bcs: 7 })).stops, ['rapid-weight-change'], `${a} → ${b}`);
+  // Maintenance: ±2 % asks for a change; 5 → 5.1 computes as 1.9999999999999927.
+  for (const [a, b] of [[5, 5.1], [2.5, 2.55]])
+    assert.equal(run(cat({ weightKg: b, weightLog: log(a, b) })).suggestion.reason, 'gaining', `${a} → ${b}`);
+  for (const [a, b] of [[5, 4.9], [2.5, 2.45]])
+    assert.equal(run(cat({ weightKg: b, weightLog: log(a, b) })).suggestion.reason, 'losing', `${a} → ${b}`);
+  assert.equal(run(cat({ weightKg: 5.09, weightLog: log(5, 5.09) })).suggestion.reason, 'stable');
+});
+test('trend: a weekly rate exactly at a limit gives the same result at every weight', () => {
+  const log = (a, b) => [{ id: 'a', date: day(-14), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
+  const run = c => {
+    const series = weightSeries(c, asOf), stops = trendStops(c, series, stageOf(c, asOf));
+    return { rate: series.ratePercentPerWeek, stops, suggestion: trendFor(c, asOf, estimateEnergy(c, asOf, stops), series).suggestion };
+  };
+  // Exactly -2 %/week (not "faster than 2 %"): 5.1 → 4.9 computes as -1.9999999999999927, 3.06 → 2.94 as -2.0000000000000018.
+  assert.ok(run(cat({ weightKg: 4.9, weightLog: log(5.1, 4.9) })).rate > -2 && run(cat({ weightKg: 2.94, weightLog: log(3.06, 2.94) })).rate < -2);
+  for (const [a, b] of [[5.1, 4.9], [3.06, 2.94], [4.08, 3.92], [6.12, 5.88], [1.02, 0.98]])
+    assert.deepEqual(run(cat({ weightKg: b, weightLog: log(a, b) })).stops, [], `${a} → ${b} is no stop`);
+  assert.deepEqual(run(cat({ weightKg: 4.89, weightLog: log(5.1, 4.89) })).stops, ['rapid-weight-change'], 'just over 2 %/week stops');
+  // Weight-loss plan: exactly -3 %/week does not stop the plan, exactly -2 is on track, exactly -0.5 is on track.
+  const loss = (a, b) => run(cat({ goal: 'loss', weightKg: b, targetKcal: 200, weightLog: log(a, b) }, { bcs: 8 }));
+  for (const [a, b] of [[5.15, 4.85], [3.09, 2.91], [6.18, 5.82]]) {
+    assert.deepEqual(loss(a, b).stops, [], `${a} → ${b}`); assert.equal(loss(a, b).suggestion.reason, 'loss-too-fast', `${a} → ${b}`);
+  }
+  for (const [a, b] of [[5.1, 4.9], [3.06, 2.94]]) assert.equal(loss(a, b).suggestion.reason, 'on-track', `${a} → ${b}`);
+  for (const [a, b] of [[4.02, 3.98], [6.03, 5.97], [8.04, 7.96]]) assert.equal(loss(a, b).suggestion.reason, 'on-track', `${a} → ${b}`);
+  // Exactly -0.25 %/week over 28 days is "slow, recheck" at every weight, not yet a plateau.
+  const slow = (a, b) => run(cat({ goal: 'loss', weightKg: b, targetKcal: 200,
+    weightLog: [{ id: 'a', date: day(-28), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }] }, { bcs: 8 }));
+  for (const [a, b] of [[4.02, 3.98], [6.03, 5.97], [2.01, 1.99], [5.025, 4.975]]) assert.equal(slow(a, b).suggestion.reason, 'slow-recheck-2-weeks', `${a} → ${b}`);
+  assert.notEqual(slow(6.03, 5.98).suggestion.reason, 'slow-recheck-2-weeks', 'slower than 0.25 %/week over three weeks or more is a plateau');
+  // Gain plan: exactly +1 %/week is on track at every weight; more is too fast.
+  const gain = (a, b) => run(cat({ goal: 'gain', weightKg: b, targetKcal: 230, weightLog: log(a, b) }, { bcs: 4 }));
+  for (const [a, b] of [[3.96, 4.04], [4.95, 5.05], [2.97, 3.03]]) assert.equal(gain(a, b).suggestion.reason, 'on-track', `${a} → ${b}`);
+  assert.equal(gain(3.96, 4.05).suggestion.reason, 'gain-too-fast');
+});
+test('trend: a pregnant or nursing cat is not stopped for a rapid weight change', () => {
+  const weightLog = [{ id: 'a', date: day(-28), weightKg: 4, bcs: null }, { id: 'b', date: day(0), weightKg: 4.4, bcs: null }];
+  const stops = c => trendStops(c, weightSeries(c, asOf), stageOf(c, asOf));
+  const queen = reproduction => cat({ weightKg: 4.4, weightLog }, { sex: 'female', neutered: 'no', reproduction });
+  assert.deepEqual(stops(cat({ weightKg: 4.4, weightLog }, { sex: 'female', neutered: 'no' })), ['rapid-weight-change'], 'the same gain without a pregnancy stops');
+  assert.deepEqual(stops(queen({ status: 'gestation', litterSize: null, lactationWeek: null, preBreedingWeightKg: 4 })), []);
+  assert.deepEqual(stops(queen({ status: 'lactation', litterSize: 4, lactationWeek: 3, preBreedingWeightKg: null })), []);
+});
+test('trend: a flat series has a rate of exactly 0, so a cat that should gain is told it is not gaining', () => {
+  // The mean of 3.7, 3.7, 3.7 is 3.7000000000000006; a slope taken from that mean would be 7e-31, not 0.
+  for (const weightKg of [3.7, 4.1, 2.9, 3.3]) for (const days of [[-21, -11, 0], [-21, -14, 0], [-28, -14, -7, 0]]) {
+    const c = cat({ goal: 'gain', targetKcal: 230, weightKg, weightLog: days.map((d, i) => ({ id: `w${i}`, date: day(d), weightKg, bcs: null })) }, { bcs: 4 });
+    const series = weightSeries(c, asOf);
+    assert.equal(series.ratePercentPerWeek, 0, `${weightKg} kg on days ${days}`);
+    assert.equal(trendFor(c, asOf, estimateEnergy(c, asOf, trendStops(c, series, stageOf(c, asOf))), series).suggestion.reason, 'not-gaining');
+  }
+});
+test('trend: a series that rises and falls back to its start is "not gaining" too', () => {
+  // The slope is exactly 0 on paper; in floating point it comes out as 1.2e-15.
+  const points = [[-24, 3.021], [-18, 3.092], [-14, 3.143], [-6, 3.102], [0, 3.027]];
+  const c = cat({ goal: 'gain', targetKcal: 230, weightKg: 3.027, weightLog: points.map(([d, weightKg], i) => ({ id: `w${i}`, date: day(d), weightKg, bcs: null })) }, { bcs: 4 });
+  const series = weightSeries(c, asOf);
+  assert.ok(Math.abs(series.ratePercentPerWeek) < 1e-12 && series.ratePercentPerWeek !== 0, String(series.ratePercentPerWeek));
+  assert.equal(trendFor(c, asOf, estimateEnergy(c, asOf, trendStops(c, series, stageOf(c, asOf))), series).suggestion.reason, 'not-gaining');
+});
 test('trend: stops for rapid change and a kitten that is not growing', () => {
   const log = (a, b, days = 21) => [{ id: 'a', date: day(-days), weightKg: a, bcs: null }, { id: 'b', date: day(0), weightKg: b, bcs: null }];
   const stops = c => trendStops(c, weightSeries(c, asOf), stageOf(c, asOf));
@@ -374,4 +448,69 @@ test('trend: an old rapid change keeps its referral, and staleTrendDate names th
   const fresh = cat({ weightLog: [{ id: 'a', date: day(-28), weightKg: 4, bcs: null }] });
   assert.equal(staleTrendDate(fresh, asOf, trendFor(fresh, asOf, estimateEnergy(fresh, asOf), weightSeries(fresh, asOf))), null);
   assert.equal(staleTrendDate(cat(), asOf, trendFor(cat(), asOf, estimateEnergy(cat(), asOf), weightSeries(cat(), asOf))), null);
+});
+// ---- Safety rules at their exact limits (audit round 3: each of these could be broken without any other test or golden case failing) ----
+test('estimator: a chronic condition keeps the equation of a kitten, a pregnant or a nursing cat, as a reference only (ENGINE §3.3)', () => {
+  const kitten = estimateEnergy(cat({ weightKg: 2 }, { approxAgeYears: 1 / 3, medical: ['ckd'] }), asOf);
+  assert.equal(kitten.status, 'reference-only'); assert.equal(kitten.equation, 'kitten-fediaf-band'); round2(kitten.startKcal, 293.91);
+  assert.deepEqual(kitten.notes, ['kitten-adult-weight-unknown', 'kitten-weigh-weekly', 'medical-vet-plan']);
+  const queen = { sex: 'female', neutered: 'no', medical: ['ckd'] };
+  const pregnant = estimateEnergy(cat({}, { ...queen, reproduction: { status: 'gestation', litterSize: null, lactationWeek: null, preBreedingWeightKg: null } }), asOf);
+  assert.equal(pregnant.status, 'reference-only'); assert.equal(pregnant.equation, 'gestation-fediaf'); round2(pregnant.startKcal, 354.41);
+  const nursing = estimateEnergy(cat({}, { ...queen, reproduction: { status: 'lactation', litterSize: 3, lactationWeek: 2, preBreedingWeightKg: null } }), asOf);
+  assert.equal(nursing.status, 'reference-only'); assert.equal(nursing.equation, 'lactation-fediaf'); round2(nursing.startKcal, 469.15);
+});
+test('estimator: each acute condition is a referral, each chronic one a reference only', () => {
+  const acute = ['hepatic-lipidosis', 'hospitalised', 'not-eating', 'clinical-signs'];
+  for (const flag of acute) {
+    const e = estimateEnergy(cat({}, { medical: [flag] }), asOf);
+    assert.equal(e.status, 'refer', flag); assert.deepEqual(e.reasons, ['acute-medical'], flag); assert.equal(e.startKcal, null, flag);
+  }
+  for (const flag of ['ckd', 'diabetes', 'hyperthyroid', 'gi', 'pancreatitis', 'urinary', 'cancer', 'other', 'prescription-diet']) {
+    const e = estimateEnergy(cat({}, { medical: [flag] }), asOf);
+    assert.equal(e.status, 'reference-only', flag); assert.deepEqual(e.reasons, [], flag); assert.ok(e.notes.includes('medical-vet-plan'), flag);
+  }
+  // An acute condition next to a chronic one still refers.
+  assert.equal(estimateEnergy(cat({}, { medical: ['ckd', 'hospitalised'] }), asOf).status, 'refer');
+});
+test('estimator: the last day as a neonate is day 55; from day 56 a kitten gets the kitten equation', () => {
+  const aged = days => estimateEnergy(cat({ weightKg: 0.8 }, { approxAgeYears: null, birthDate: day(-days) }), asOf);
+  assert.equal(aged(55).stage, 'neonate'); assert.equal(aged(55).status, 'refer'); assert.deepEqual(aged(55).reasons, ['neonate']);
+  assert.equal(aged(56).stage, 'kitten'); assert.equal(aged(56).status, 'ok'); assert.equal(aged(56).equation, 'kitten-fediaf-band'); assert.deepEqual(aged(56).reasons, []);
+});
+test('estimator: the weight-loss start is never below the floor, also where no intake was measured', () => {
+  // With a large ideal weight, 80 % of the smaller of RER and MER falls below 60 % of the RER at ideal weight: the floor is the start.
+  const e = estimateEnergy(cat({ weightKg: 14, goal: 'loss' }, { bcs: 7, lifestyle: 'sedentary', idealWeightKg: 12, idealWeightSource: 'veterinarian' }), asOf);
+  assert.equal(e.equation, 'weight-loss-aaha'); round2(e.floorKcal, 270.79); near(e.startKcal, e.floorKcal); near(e.lowKcal, e.floorKcal);
+  assert.ok(e.highKcal > e.floorKcal);
+});
+test('estimator: the rules from 12 years apply at exactly 12', () => {
+  const twelve = estimateEnergy(cat({}, { approxAgeYears: 12 }), asOf);
+  assert.equal(twelve.status, 'needs-input'); assert.deepEqual(twelve.missing, ['mcs']);
+  const scored = estimateEnergy(cat({}, { approxAgeYears: 12, mcs: 'normal' }), asOf);
+  assert.equal(scored.status, 'ok'); assert.deepEqual(scored.notes, ['senior-wider-range']); near(scored.highKcal, 1.25 * scored.startKcal);
+  const eleven = estimateEnergy(cat({}, { approxAgeYears: 11.9 }), asOf);
+  assert.equal(eleven.status, 'ok'); assert.deepEqual(eleven.notes, []);
+});
+test('trend: limits that no other case sits on', () => {
+  const log = (...pairs) => pairs.map(([offset, kg], i) => ({ id: `w${i}`, date: day(offset), weightKg: kg, bcs: null }));
+  const run = c => {
+    const s = weightSeries(c, asOf), stops = trendStops(c, s, stageOf(c, asOf)), e = estimateEnergy(c, asOf, stops);
+    return { stops, estimate: e, suggestion: trendFor(c, asOf, e, s).suggestion };
+  };
+  // The 28-day change is computed from a span of 7 days on: a weekly weigh-in with 5 % more is a rapid change.
+  assert.deepEqual(run(cat({ weightKg: 4.2, weightLog: log([-7, 4], [0, 4.2]) })).stops, ['rapid-weight-change']);
+  assert.deepEqual(run(cat({ weightKg: 4.2, weightLog: log([-6, 4], [0, 4.2]) })).stops, []);
+  // A kitten that has not grown is noticed over 7 to 14 days, 14 included.
+  assert.deepEqual(run(cat({ weightKg: 1.5, weightLog: log([-14, 1.5], [0, 1.5]) }, { approxAgeYears: 0.3 })).stops, ['kitten-not-growing']);
+  // Losing too fast with a target far below the floor: the increase goes up to the floor, not just 10 % above the target.
+  const fast = run(cat({ weightKg: 5.7, goal: 'loss', targetKcal: 100, weightLog: log([-14, 6], [0, 5.7]) }, { bcs: 8 }));
+  assert.deepEqual(fast.stops, []); assert.equal(fast.suggestion.action, 'increase'); assert.equal(fast.suggestion.reason, 'loss-too-fast');
+  near(fast.suggestion.suggestedKcal, fast.estimate.floorKcal); assert.ok(fast.estimate.floorKcal > 110);
+  // A cat that gains slowly (0.5 %/week over three weeks) is on track; "not gaining" is for a rate of 0 or below.
+  const slow = run(cat({ weightKg: 4.06, goal: 'gain', weightLog: log([-21, 4], [-14, 4.02], [-7, 4.04], [0, 4.06]) }, { bcs: 4 }));
+  assert.equal(slow.suggestion.action, 'none'); assert.equal(slow.suggestion.reason, 'on-track');
+  // A cat exactly at its ideal weight has reached it.
+  const reached = run(cat({ weightKg: 4.5, goal: 'loss', weightLog: log([-28, 4.5], [-14, 4.5], [0, 4.5]) }, { bcs: 7, idealWeightKg: 4.5, idealWeightSource: 'veterinarian' }));
+  assert.equal(reached.suggestion.action, 'switch-to-maintenance'); assert.equal(reached.suggestion.reason, 'ideal-weight-reached');
 });

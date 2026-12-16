@@ -125,7 +125,7 @@ export function explain(cat: Cat, e: EnergyEstimate, asOf: string): Formula[] {
       let tier = l.litterMax.findIndex(max => litter <= max); if (tier < 0) tier = l.litterC.length - 1;
       const factor = week <= l.weekFactors.length ? l.weekFactors[week - 1]! : l.lateWeekFactor;
       lines.push({ latex: `${word('math.start')}=${c(l.k)}\\times ${pow(n(bw, 2), x)}+${c(l.litterC[tier]!)}\\times ${n(bw, 2)}\\times ${c(factor)}=${n(start)}${KCAL}`,
-        caption: t('why.lactation', { litter: String(litter), week: String(week) }) });
+        caption: litter === 1 ? t('why.lactationOne', { week: String(week) }) : t('why.lactation', { litter: String(litter), week: String(week) }) });
       break;
     }
   }

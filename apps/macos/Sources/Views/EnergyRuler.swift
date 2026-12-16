@@ -131,7 +131,9 @@ struct EnergyRuler: View {
                 Path { path in path.move(to: CGPoint(x: fx, y: 8)); path.addLine(to: CGPoint(x: fx, y: axisY + 4)) }
                     .stroke(Theme.alert, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
                 Text(l.t("ruler.floor")).font(.caption2.weight(.semibold)).foregroundStyle(Theme.alert)
-                    .fixedSize().position(x: fx + 22, y: 10)
+                    // Anchored by its leading edge, 4 pt right of the line, as on the website: centred, a longer word
+                    // ("Untergrenze") would run through the line.
+                    .fixedSize().frame(width: 120, alignment: .leading).position(x: fx + 64, y: 10)
             }
             if let target = data.targetKcal {
                 PawPin().fill(Theme.sakura).overlay(PawPin().stroke(Theme.sakuraInk, lineWidth: 1))
@@ -170,11 +172,11 @@ struct EnergyRuler: View {
     private var rows: [Row] {
         var rows: [Row] = []
         if let t = data.targetKcal { rows.append(Row(key: "target", label: l.t("ruler.target"), value: l.kcalPerDay(t))) }
-        if let s = data.startKcal { rows.append(Row(key: "start", label: l.t("ruler.start"), value: l.kcalPerDay(s))) }
+        if let s = data.startKcal { rows.append(Row(key: "start", label: l.t("ruler.start"), value: l.kcalPerDay(targetKcal(from: s, floor: data.floorKcal)))) }
         if let lo = data.lowKcal, let hi = data.highKcal {
             rows.append(Row(key: "range", label: l.t("ruler.range"), value: l.t("range.kcal", ["low": l.int(lo), "high": l.int(hi)])))
         }
-        if let f = data.floorKcal { rows.append(Row(key: "floor", label: l.t("ruler.floorLong"), value: l.kcalPerDay(f))) }
+        if let f = data.floorKcal { rows.append(Row(key: "floor", label: l.t("ruler.floorLong"), value: l.kcalPerDay(f.rounded(.up)))) } // rounded up: the whole number printed must itself pass as a target
         if let lo = data.bandLowKcal, let hi = data.bandHighKcal {
             rows.append(Row(key: "band", label: l.t("ruler.band"), value: l.t("range.kcal", ["low": l.int(lo), "high": l.int(hi)])))
         }
