@@ -646,6 +646,9 @@ jobs passed. It is the first run of this workflow in which every job passed.
 This is the first run of the current code in Firefox, in WebKit on Linux, on Python 3.12 and
 with the Swift 6.1 compiler.
 
+A second run on the same branch, after the Mac fix described below (run 49651357868, commit
+`7fd8823`), passed in all five jobs as well.
+
 ### The Mac app, driven with UI automation (2026-12-15)
 
 The staged release app was started and operated through macOS accessibility and screenshots (a
